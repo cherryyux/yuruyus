@@ -73,16 +73,16 @@ final class AutoWalk {
     /** Asks Google Play services to tell us when walking starts and stops. */
     @SuppressLint("MissingPermission")
     static void register(Context c) {
-        if (!enabled(c) || !activityGranted(c)) return;
+        if (!(enabled(c) || Places.enabled(c)) || !activityGranted(c)) return;
         List<ActivityTransition> t = new ArrayList<>();
-        int[] onFoot = {DetectedActivity.WALKING, DetectedActivity.RUNNING};
+        int[] onFoot = {DetectedActivity.WALKING, DetectedActivity.RUNNING, DetectedActivity.ON_BICYCLE};
         for (int type : onFoot) {
             t.add(new ActivityTransition.Builder().setActivityType(type)
                     .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER).build());
             t.add(new ActivityTransition.Builder().setActivityType(type)
                     .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_EXIT).build());
         }
-        int[] stop = {DetectedActivity.STILL, DetectedActivity.IN_VEHICLE, DetectedActivity.ON_BICYCLE};
+        int[] stop = {DetectedActivity.STILL, DetectedActivity.IN_VEHICLE};
         for (int type : stop) {
             t.add(new ActivityTransition.Builder().setActivityType(type)
                     .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER).build());
@@ -108,8 +108,13 @@ final class AutoWalk {
 
     /** Sends a command to the recording service. Starting it needs foreground-service rules to allow it. */
     static void command(Context c, String action) {
+        command(c, action, null);
+    }
+
+    static void command(Context c, String action, String type) {
         Intent i = new Intent(c.getApplicationContext(), AutoWalkService.class);
         i.setAction(action);
+        if (type != null) i.putExtra(AutoWalkService.EXTRA_TYPE, type);
         try {
             if (AutoWalkService.running) {
                 c.getApplicationContext().startService(i);

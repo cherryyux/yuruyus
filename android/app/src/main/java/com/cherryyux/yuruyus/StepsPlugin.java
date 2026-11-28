@@ -35,7 +35,8 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
     public void load() {
         sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
         sensor = StepStore.sensor(getContext());
-        if (AutoWalk.enabled(getContext())) AutoWalk.register(getContext());
+        if (AutoWalk.enabled(getContext()) || Places.enabled(getContext())) AutoWalk.register(getContext());
+        Places.check(getContext());
     }
 
     private boolean activityGranted() {
@@ -106,7 +107,51 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
         r.put("active", AutoWalkService.running);
         r.put("start", AutoWalkService.sStart);
         r.put("dist", AutoWalkService.sDist);
+        r.put("type", AutoWalkService.sType);
         return r;
+    }
+
+    /* ---------- places ---------- */
+
+    /** {enabled, minMinutes, places:[{id,name,lat,lon}]} from the app. */
+    @PluginMethod
+    public void setPlaces(PluginCall call) {
+        Context c = getContext();
+        boolean on = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        Integer min = call.getInt("minMinutes", 15);
+        com.getcapacitor.JSArray list = call.getArray("places", new com.getcapacitor.JSArray());
+        Places.configure(c, on, min == null ? 15 : min, list.toString());
+        if (on || AutoWalk.enabled(c)) AutoWalk.register(c); else AutoWalk.unregister(c);
+        JSObject r = new JSObject();
+        r.put("enabled", on);
+        r.put("canRun", AutoWalk.canRun(c));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void getPlaceCandidate(PluginCall call) {
+        try {
+            call.resolve(new JSObject(Places.current(getContext()).toString()));
+        } catch (Exception e) {
+            call.resolve(new JSObject());
+        }
+    }
+
+    @PluginMethod
+    public void dismissCandidate(PluginCall call) {
+        Places.ignoreCurrent(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void takeStays(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            r.put("stays", new JSArray(Places.takeStays(getContext())));
+        } catch (Exception e) {
+            r.put("stays", new JSArray());
+        }
+        call.resolve(r);
     }
 
     @PluginMethod
@@ -116,7 +161,7 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
         if (on) {
             AutoWalk.register(getContext());
         } else {
-            AutoWalk.unregister(getContext());
+            if (!Places.enabled(getContext())) AutoWalk.unregister(getContext());
             AutoWalk.command(getContext(), AutoWalkService.ACTION_STOP);
         }
         call.resolve(autoState());

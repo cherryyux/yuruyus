@@ -36,26 +36,27 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Records a walk with GPS while the app is closed. Started when Android detects walking,
- * finished after a few minutes without walking. Finished walks wait in AutoWalk's pending
- * list until the app imports them.
+ * Records a walk, run or bike ride with GPS while the app is closed. Started when Android
+ * detects the activity, finished after a few minutes without it. Finished activities wait
+ * in AutoWalk's pending list until the app imports them.
  */
 public class AutoWalkService extends Service {
     static final String ACTION_ACTIVE = "com.cherryyux.yuruyus.AUTO_ACTIVE";
     static final String ACTION_IDLE = "com.cherryyux.yuruyus.AUTO_IDLE";
     static final String ACTION_STOP = "com.cherryyux.yuruyus.AUTO_STOP";
+    static final String EXTRA_TYPE = "type";
     private static final String TAG = "YuruyusAuto";
     private static final String CHANNEL = "auto_walk";
     private static final int NOTIF_ID = 4711;
-    private static final long IDLE_MS = 3 * 60 * 1000L;     // stopped walking for 3 min -> finish
+    private static final long IDLE_MS = 3 * 60 * 1000L;     // activity stopped for 3 min -> finish
     private static final long NO_MOVE_MS = 4 * 60 * 1000L;  // no GPS movement for 4 min -> finish
-    private static final double MIN_DIST_M = 250;
     private static final long MIN_TIME_MS = 3 * 60 * 1000L;
 
     static volatile boolean running = false;
     static volatile long sStart = 0;
     static volatile double sDist = 0;
     static volatile long sLastMove = 0;
+    static volatile String sType = "walk";
 
     private FusedLocationProviderClient fused;
     private LocationCallback callback;
@@ -65,6 +66,7 @@ public class AutoWalkService extends Service {
     private double dist;
     private long start, lastMove, idleSince;
     private volatile float rawStart = -1f;
+    private String type = "walk";
     private boolean finishing = false;
 
     private final Runnable check = new Runnable() {
@@ -82,32 +84,44 @@ public class AutoWalkService extends Service {
         }
     };
 
+    static boolean isBike(String t) { return "bike".equals(t); }
+
+    private static String label(String t) {
+        if (isBike(t)) return "Bisiklet sürüşü";
+        if ("run".equals(t)) return "Koşu";
+        return "Yürüyüş";
+    }
+
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_ACTIVE : intent.getAction();
+        String t = intent == null ? null : intent.getStringExtra(EXTRA_TYPE);
         if (ACTION_STOP.equals(action)) {
             if (running) finish(); else stopSelf();
             return START_NOT_STICKY;
         }
         if (!running) {
             if (ACTION_IDLE.equals(action)) { stopSelf(); return START_NOT_STICKY; }
-            begin();
+            begin(t == null ? "walk" : t);
         } else if (ACTION_IDLE.equals(action)) {
             if (idleSince == 0) idleSince = System.currentTimeMillis();
         } else {
             idleSince = 0;
+            // Switching between being on foot and riding a bike starts a new activity
+            if (t != null && isBike(t) != isBike(type) && !finishing) split(t);
         }
         return START_STICKY;
     }
 
-    private void begin() {
+    private void begin(String t) {
         createChannel();
+        type = t;
         try {
-            int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
-            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Yürüyüş algılandı, kayıt başladı"), type);
+            int fgType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : 0;
+            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification("Algılandı, kayıt başladı"), fgType);
         } catch (Exception e) {
             Log.w(TAG, "startForeground not allowed", e);
             stopSelf();
@@ -117,11 +131,7 @@ public class AutoWalkService extends Service {
         finishing = false;
         long now = System.currentTimeMillis();
         if (!restore(now)) {
-            start = now;
-            lastMove = now;
-            dist = 0;
-            points.clear();
-            last = null;
+            resetFor(t, now);
             final Context ctx = getApplicationContext();
             new Thread(() -> {
                 float r = StepStore.readBlocking(ctx, 8000);
@@ -132,12 +142,26 @@ public class AutoWalkService extends Service {
             }).start();
         }
         idleSince = 0;
-        sStart = start;
-        sDist = dist;
-        sLastMove = lastMove;
+        publish();
         startLocation();
         handler.removeCallbacks(check);
         handler.postDelayed(check, 30_000);
+    }
+
+    private void resetFor(String t, long now) {
+        type = t;
+        start = now;
+        lastMove = now;
+        dist = 0;
+        points.clear();
+        last = null;
+    }
+
+    private void publish() {
+        sStart = start;
+        sDist = dist;
+        sLastMove = lastMove;
+        sType = type;
     }
 
     @SuppressLint("MissingPermission")
@@ -160,10 +184,10 @@ public class AutoWalkService extends Service {
         }
     }
 
-    private static double haversine(double[] a, double[] b) {
-        double dLat = Math.toRadians(b[0] - a[0]), dLon = Math.toRadians(b[1] - a[1]);
+    static double haversine(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = Math.toRadians(lat2 - lat1), dLon = Math.toRadians(lon2 - lon1);
         double s = Math.pow(Math.sin(dLat / 2), 2)
-                + Math.cos(Math.toRadians(a[0])) * Math.cos(Math.toRadians(b[0])) * Math.pow(Math.sin(dLon / 2), 2);
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.pow(Math.sin(dLon / 2), 2);
         return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(s)));
     }
 
@@ -177,16 +201,89 @@ public class AutoWalkService extends Service {
             last = p;
             return;
         }
-        double d = haversine(last, p);
+        double d = haversine(last[0], last[1], p[0], p[1]);
         double dt = Math.max(1, (p[2] - last[2]) / 1000.0);
         if (d < Math.max(4, acc * 0.4)) return;
-        if (d / dt > 4.5) return; // GPS jump or vehicle
+        double maxSpeed = isBike(type) ? 20 : 7; // m/s; faster means a GPS jump or a vehicle
+        if (d / dt > maxSpeed) return;
         dist += d;
         points.add(p);
         last = p;
         lastMove = System.currentTimeMillis();
-        sDist = dist;
-        sLastMove = lastMove;
+        publish();
+    }
+
+    /** Snapshot of one finished activity, saved on a background thread. */
+    private static final class Snap {
+        String type;
+        long start, end;
+        double dist;
+        float rawStart;
+        List<double[]> pts;
+    }
+
+    private Snap snapshot() {
+        Snap s = new Snap();
+        s.type = type;
+        s.start = start;
+        s.end = lastMove;
+        s.dist = dist;
+        s.rawStart = rawStart;
+        s.pts = new ArrayList<>(points);
+        return s;
+    }
+
+    /** Saves the snapshot if it was long enough. Returns the step-counter value it read (or -1). */
+    private static float save(Context ctx, Snap s) {
+        float r1 = StepStore.readBlocking(ctx, 3000);
+        if (r1 >= 0) StepStore.record(ctx, r1);
+        double minDist = isBike(s.type) ? 1000 : 250;
+        try {
+            if (s.dist >= minDist && s.end - s.start >= MIN_TIME_MS && s.pts.size() > 1) {
+                long steps = isBike(s.type) ? 0
+                        : (s.rawStart >= 0 && r1 >= s.rawStart) ? Math.round(r1 - s.rawStart) : Math.round(s.dist / 0.7);
+                JSONArray seg = new JSONArray();
+                for (double[] p : s.pts) {
+                    JSONArray q = new JSONArray();
+                    q.put(Math.round(p[0] * 1e6) / 1e6);
+                    q.put(Math.round(p[1] * 1e6) / 1e6);
+                    q.put(Math.max(0, Math.round((p[2] - s.start) / 1000.0)));
+                    seg.put(q);
+                }
+                JSONArray segs = new JSONArray();
+                segs.put(seg);
+                JSONObject w = new JSONObject();
+                w.put("id", Long.toString(s.start, 36));
+                w.put("type", s.type);
+                w.put("start", s.start);
+                w.put("end", s.end);
+                w.put("dist", Math.round(s.dist));
+                w.put("sec", Math.round((s.end - s.start) / 1000.0));
+                w.put("steps", steps);
+                w.put("src", "sensor");
+                w.put("segs", segs);
+                w.put("fav", false);
+                w.put("auto", true);
+                AutoWalk.addPending(ctx, w);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "could not save activity", e);
+        }
+        return r1;
+    }
+
+    /** Ends the current activity and immediately starts recording a new one of another type. */
+    private void split(String newType) {
+        final Snap s = snapshot();
+        final Context ctx = getApplicationContext();
+        resetFor(newType, System.currentTimeMillis());
+        rawStart = -1f;
+        publish();
+        notifyProgress();
+        new Thread(() -> {
+            float r1 = save(ctx, s);
+            if (r1 >= 0) rawStart = r1;
+        }).start();
     }
 
     private void finish() {
@@ -195,43 +292,9 @@ public class AutoWalkService extends Service {
         handler.removeCallbacks(check);
         if (fused != null && callback != null) fused.removeLocationUpdates(callback);
         final Context ctx = getApplicationContext();
-        final long end = lastMove;
-        final double d = dist;
-        final long st = start;
-        final float r0 = rawStart;
-        final List<double[]> pts = new ArrayList<>(points);
+        final Snap s = snapshot();
         new Thread(() -> {
-            try {
-                if (d >= MIN_DIST_M && end - st >= MIN_TIME_MS && pts.size() > 1) {
-                    float r1 = StepStore.readBlocking(ctx, 3000);
-                    if (r1 >= 0) StepStore.record(ctx, r1);
-                    long steps = (r0 >= 0 && r1 >= r0) ? Math.round(r1 - r0) : Math.round(d / 0.7);
-                    JSONArray seg = new JSONArray();
-                    for (double[] p : pts) {
-                        JSONArray q = new JSONArray();
-                        q.put(Math.round(p[0] * 1e6) / 1e6);
-                        q.put(Math.round(p[1] * 1e6) / 1e6);
-                        q.put(Math.max(0, Math.round((p[2] - st) / 1000.0)));
-                        seg.put(q);
-                    }
-                    JSONArray segs = new JSONArray();
-                    segs.put(seg);
-                    JSONObject w = new JSONObject();
-                    w.put("id", Long.toString(st, 36));
-                    w.put("start", st);
-                    w.put("end", end);
-                    w.put("dist", Math.round(d));
-                    w.put("sec", Math.round((end - st) / 1000.0));
-                    w.put("steps", steps);
-                    w.put("src", "sensor");
-                    w.put("segs", segs);
-                    w.put("fav", false);
-                    w.put("auto", true);
-                    AutoWalk.addPending(ctx, w);
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "could not save walk", e);
-            }
+            save(ctx, s);
             clearPersisted();
             handler.post(() -> {
                 running = false;
@@ -243,7 +306,7 @@ public class AutoWalkService extends Service {
         }).start();
     }
 
-    /* Keep progress on disk so a restart of the service does not lose the walk. */
+    /* Keep progress on disk so a restart of the service does not lose the activity. */
     private SharedPreferences store() {
         return getApplicationContext().getSharedPreferences("yuruyus_auto_current", Context.MODE_PRIVATE);
     }
@@ -259,7 +322,7 @@ public class AutoWalkService extends Service {
                 a.put(q);
             }
             store().edit().putLong("start", start).putLong("lastMove", lastMove).putFloat("dist", (float) dist)
-                    .putFloat("rawStart", rawStart).putString("points", a.toString()).apply();
+                    .putFloat("rawStart", rawStart).putString("type", type).putString("points", a.toString()).apply();
         } catch (Exception ignored) {
         }
     }
@@ -286,6 +349,7 @@ public class AutoWalkService extends Service {
         lastMove = lm;
         dist = s.getFloat("dist", 0f);
         rawStart = s.getFloat("rawStart", -1f);
+        type = s.getString("type", type);
         last = points.isEmpty() ? null : points.get(points.size() - 1);
         return true;
     }
@@ -298,7 +362,7 @@ public class AutoWalkService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "Otomatik yürüyüş kaydı", NotificationManager.IMPORTANCE_LOW);
+                NotificationChannel ch = new NotificationChannel(CHANNEL, "Otomatik aktivite kaydı", NotificationManager.IMPORTANCE_LOW);
                 ch.setShowBadge(false);
                 nm.createNotificationChannel(ch);
             }
@@ -313,8 +377,8 @@ public class AutoWalkService extends Service {
         PendingIntent stopPi = PendingIntent.getService(this, 2, stop, piFlags);
         return new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_walk)
-                .setColor(0xFFC8201A)
-                .setContentTitle("Yürüyüş otomatik kaydediliyor")
+                .setColor(0xFF6D4FD8)
+                .setContentTitle(label(type) + " otomatik kaydediliyor")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

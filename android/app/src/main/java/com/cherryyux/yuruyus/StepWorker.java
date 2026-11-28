@@ -25,6 +25,7 @@ public class StepWorker extends Worker {
         Context c = getApplicationContext();
         float raw = StepStore.readBlocking(c, 10000);
         if (raw >= 0) StepStore.record(c, raw);
+        Places.check(c);
         return Result.success();
     }
 
