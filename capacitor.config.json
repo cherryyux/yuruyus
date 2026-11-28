@@ -1,0 +1,9 @@
+{
+  "appId": "com.cherryyux.yuruyus",
+  "appName": "Yürüyüş",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#121212",
+    "useLegacyBridge": true
+  }
+}

@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Yürüyüş</string>
+    <string name="title_activity_main">Yürüyüş</string>
+    <string name="package_name">com.cherryyux.yuruyus</string>
+    <string name="custom_url_scheme">com.cherryyux.yuruyus</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Yürüyüş takibi</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_walk</string>
+    <string name="capacitor_background_geolocation_notification_color">#C8201A</string>
+</resources>
