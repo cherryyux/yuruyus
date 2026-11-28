@@ -6,7 +6,18 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -109,6 +120,82 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
         r.put("dist", AutoWalkService.sDist);
         r.put("type", AutoWalkService.sType);
         return r;
+    }
+
+    /* ---------- self-update ---------- */
+
+    /** Downloads the APK from this app's GitHub releases and opens Android's install screen. */
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        final String url = call.getString("url");
+        if (url == null || !url.startsWith("https://github.com/cherryyux/yuruyus/releases/download/")) {
+            call.reject("Geçersiz adres");
+            return;
+        }
+        final Context c = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !c.getPackageManager().canRequestPackageInstalls()) {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            JSObject r = new JSObject();
+            r.put("needPermission", true);
+            call.resolve(r);
+            return;
+        }
+        new Thread(() -> {
+            HttpURLConnection con = null;
+            try {
+                File dir = new File(c.getCacheDir(), "update");
+                if (!dir.exists() && !dir.mkdirs()) throw new Exception("no cache dir");
+                File f = new File(dir, "yuruyus.apk");
+                con = (HttpURLConnection) new URL(url).openConnection();
+                con.setConnectTimeout(15000);
+                con.setReadTimeout(30000);
+                int code = con.getResponseCode();
+                int hops = 0;
+                while ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && hops++ < 5) {
+                    String loc = con.getHeaderField("Location");
+                    con.disconnect();
+                    con = (HttpURLConnection) new URL(new URL(url), loc).openConnection();
+                    con.setConnectTimeout(15000);
+                    con.setReadTimeout(30000);
+                    code = con.getResponseCode();
+                }
+                if (code != 200) throw new Exception("HTTP " + code);
+                long total = con.getContentLengthLong();
+                try (InputStream in = con.getInputStream(); FileOutputStream out = new FileOutputStream(f)) {
+                    byte[] buf = new byte[64 * 1024];
+                    long done = 0;
+                    int n, lastPct = -1;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        done += n;
+                        if (total > 0) {
+                            int pct = (int) (done * 100 / total);
+                            if (pct != lastPct && pct % 5 == 0) {
+                                lastPct = pct;
+                                JSObject d = new JSObject();
+                                d.put("pct", pct);
+                                notifyListeners("updateProgress", d);
+                            }
+                        }
+                    }
+                }
+                Uri uri = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", f);
+                Intent i = new Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (getActivity() != null) getActivity().runOnUiThread(() -> c.startActivity(i));
+                else c.startActivity(i);
+                JSObject r = new JSObject();
+                r.put("started", true);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("İndirilemedi: " + e.getMessage());
+            } finally {
+                if (con != null) con.disconnect();
+            }
+        }).start();
     }
 
     /* ---------- places ---------- */

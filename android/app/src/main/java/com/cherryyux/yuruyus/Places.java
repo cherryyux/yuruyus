@@ -252,7 +252,7 @@ final class Places {
         try {
             NotificationManagerCompat.from(c).notify(NOTIF_ID, new NotificationCompat.Builder(c, CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat_walk)
-                    .setColor(0xFF6D4FD8)
+                    .setColor(0xFFC026D3)
                     .setContentTitle(minutes + " dakikadır buradasın")
                     .setContentText("Bu yeri kaydetmek ister misin? Dokun, bir ad ver.")
                     .setAutoCancel(true)

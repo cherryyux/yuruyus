@@ -377,7 +377,7 @@ public class AutoWalkService extends Service {
         PendingIntent stopPi = PendingIntent.getService(this, 2, stop, piFlags);
         return new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_walk)
-                .setColor(0xFF6D4FD8)
+                .setColor(0xFFC026D3)
                 .setContentTitle(label(type) + " otomatik kaydediliyor")
                 .setContentText(text)
                 .setOngoing(true)

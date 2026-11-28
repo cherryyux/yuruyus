@@ -6,5 +6,5 @@
     <string name="custom_url_scheme">com.cherryyux.yuruyus</string>
     <string name="capacitor_background_geolocation_notification_channel_name">Yürüyüş takibi</string>
     <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_walk</string>
-    <string name="capacitor_background_geolocation_notification_color">#C8201A</string>
+    <string name="capacitor_background_geolocation_notification_color">#C026D3</string>
 </resources>
