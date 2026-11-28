@@ -24,6 +24,7 @@
 :root[data-pal=gece]{color-scheme:dark;--bg:#101114;--ink:#f0f0f0;--mut:#a3a8b0;--line:#2a2d33;--card:#1b1d22;--acc:#c6f432;--onacc:#111}
 :root,:root[data-pal=mor]{--bg:light-dark(#f7f6fb,#121019);--ink:light-dark(#1c1830,#eeebf7);--mut:light-dark(#5a5470,#aaa3c2);--line:light-dark(#dcd8ea,#2c2839);--card:light-dark(#ebe8f5,#1d1a28);--acc:light-dark(#6d4fd8,#a48cff);--onacc:light-dark(#fff,#121019)}
 :root[data-pal=pembe]{--bg:light-dark(#fbf6f9,#170f14);--ink:light-dark(#2a1622,#f6eaf1);--mut:light-dark(#6d5363,#c2a5b6);--line:light-dark(#ead7e2,#36242f);--card:light-dark(#f3e6ee,#241820);--acc:light-dark(#d63384,#ff6fb5);--onacc:light-dark(#fff,#170f14)}
+:root[data-pal=fusya]{--bg:light-dark(#fcf5fd,#160c18);--ink:light-dark(#2a1230,#f7eaf9);--mut:light-dark(#6d5274,#c5a6ca);--line:light-dark(#ead3ee,#362339);--card:light-dark(#f4e5f6,#241626);--acc:light-dark(#c026d3,#e879f9);--onacc:light-dark(#fff,#160c18)}
 :root[data-pal=kirmizi]{--bg:light-dark(#fbf7f6,#160f0e);--ink:light-dark(#2a1514,#f5eae8);--mut:light-dark(#6b5452,#c2a6a2);--line:light-dark(#e7d6d3,#352421);--card:light-dark(#f2e7e5,#231816);--acc:light-dark(#c8201a,#ff5a4f);--onacc:light-dark(#fff,#160f0e)}
 :root[data-pal=sade]{--bg:light-dark(#ffffff,#0f0f0f);--ink:light-dark(#111,#f2f2f2);--mut:light-dark(#555,#aaa);--line:light-dark(#e3e3e3,#2a2a2a);--card:light-dark(#f3f3f3,#1a1a1a);--acc:light-dark(#111,#f2f2f2);--onacc:light-dark(#fff,#111)}
 :root[data-pal=gece] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9)}
@@ -59,6 +60,8 @@ button:active{transform:translateY(1px)}
 #bCenter{position:absolute;left:.6rem;bottom:.6rem;z-index:500;background:var(--bg);min-height:2.8rem}
 .nomap{padding:1rem;color:var(--mut);background:var(--card)}
 .follow{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.5rem 1rem;background:var(--card);border-bottom:1px solid var(--line)}
+.gpsrow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;column-gap:.8rem;padding-right:1rem}
+.wx{font-weight:600;white-space:nowrap;padding-left:1rem}
 .gps{display:flex;align-items:center;gap:.55rem;padding:.55rem 1rem;color:var(--mut);font-weight:600}
 .gps .dot{width:.8rem;height:.8rem;border-radius:50%;background:var(--mut);flex:none}
 .gps.good .dot{background:#1e9e4a}.gps.mid .dot{background:#e0a100}.gps.bad .dot{background:var(--acc)}
@@ -144,7 +147,7 @@ dialog .btnrow button{flex:1 1 9rem}
   </div>
   <div id="autoBar" class="follow nativeonly" hidden><span>Otomatik kayıt sürüyor · <b id="autoTxt"></b></span><button id="bAutoStop" type="button">Bitir</button></div>
   <div id="followBar" class="follow" hidden><span>Takip edilen rota: <b id="followName"></b></span><button id="bFollowClear" type="button">Kaldır</button></div>
-  <div class="gps" id="gps"><span class="dot" aria-hidden="true"></span><span id="gpsTxt">GPS kapalı</span></div>
+  <div class="gpsrow"><div class="gps" id="gps"><span class="dot" aria-hidden="true"></span><span id="gpsTxt">GPS kapalı</span></div><span id="wx" class="wx"></span></div>
   <p id="gpsLive" class="sr" aria-live="polite"></p>
   <div class="stats" role="group" aria-label="Yürüyüş bilgileri">
     <div class="stat wide"><div class="k">Süre</div><div class="v" id="sTime">0:00</div></div>
@@ -321,7 +324,7 @@ const NS={ok:false,raw:null,days:{},dirty:false};
 const KEY='yuruyus.v1',AKEY='yuruyus.active';
 const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let LINE='#6d4fd8';const FOLLOW='#6b7280';
-const PALS={mor:['#6d4fd8','#a48cff','#f7f6fb','#121019','Mor'],pembe:['#d63384','#ff6fb5','#fbf6f9','#170f14','Pembe'],kirmizi:['#c8201a','#ff5a4f','#fbf7f6','#160f0e','Kırmızı'],yesil:['#2e7d4f','#5cc98a','#f5f7f3','#0f1512','Yeşil'],mavi:['#1d5fd1','#5b9bff','#f6f8fb','#0d131c','Mavi'],gece:['#c6f432','#c6f432','#101114','#101114','Gece'],sade:['#111111','#f2f2f2','#ffffff','#0f0f0f','Siyah beyaz']};
+const PALS={mor:['#6d4fd8','#a48cff','#f7f6fb','#121019','Mor'],pembe:['#d63384','#ff6fb5','#fbf6f9','#170f14','Pembe'],fusya:['#c026d3','#e879f9','#fcf5fd','#160c18','Fuşya'],kirmizi:['#c8201a','#ff5a4f','#fbf7f6','#160f0e','Kırmızı'],yesil:['#2e7d4f','#5cc98a','#f5f7f3','#0f1512','Yeşil'],mavi:['#1d5fd1','#5b9bff','#f6f8fb','#0d131c','Mavi'],gece:['#c6f432','#c6f432','#101114','#101114','Gece'],sade:['#111111','#f2f2f2','#ffffff','#0f0f0f','Siyah beyaz']};
 const darkMQ=matchMedia('(prefers-color-scheme: dark)');
 const MONTHS=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 const DEF={goalType:'steps',goal:8000,stride:70,voice:0,autoRead:false,fs:16,autoWalk:true,pal:'mor'};
@@ -387,6 +390,17 @@ function mkMap(id){if(!hasL()){$('#'+id).outerHTML=`<p class="nomap">Harita yük
 const meIcon=pt=>L.circleMarker(pt,{radius:9,color:'#fff',weight:3,fillColor:LINE,fillOpacity:1});
 const segsLL=segs=>segs.map(s=>s.map(p=>[p[0],p[1]]));
 
+/* ---------- weather (Open-Meteo, no key) ---------- */
+const WX={t:0,pos:null,data:null,busy:false};
+const WXD={0:'Açık',1:'Çoğunlukla açık',2:'Parçalı bulutlu',3:'Kapalı',45:'Sisli',48:'Sisli',51:'Çisenti',53:'Çisenti',55:'Çisenti',56:'Donan çisenti',57:'Donan çisenti',61:'Hafif yağmur',63:'Yağmurlu',65:'Kuvvetli yağmur',66:'Donan yağmur',67:'Donan yağmur',71:'Hafif kar',73:'Karlı',75:'Yoğun kar',77:'Kar',80:'Sağanak',81:'Sağanak',82:'Kuvvetli sağanak',85:'Kar sağanağı',86:'Kar sağanağı',95:'Gök gürültülü',96:'Dolu ve fırtına',99:'Dolu ve fırtına'};
+async function weather(pt){if(!pt||WX.busy)return;const now=Date.now();if(WX.data&&now-WX.t<15*60000&&WX.pos&&hav(WX.pos,pt)<5000)return;WX.busy=true;
+  try{const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pt[0].toFixed(3)}&longitude=${pt[1].toFixed(3)}&current=temperature_2m,apparent_temperature,weather_code&timezone=auto`);
+    if(r.ok){const j=await r.json(),c=j&&j.current;if(c&&typeof c.temperature_2m==='number'){WX.data=c;WX.t=now;WX.pos=[pt[0],pt[1]];renderWx()}}}catch(e){}
+  WX.busy=false}
+const wxTemp=()=>WX.data&&Date.now()-WX.t<60*60000?Math.round(WX.data.temperature_2m):null;
+function renderWx(){const el=$('#wx');if(!WX.data){el.textContent='';return}const d=WX.data,desc=WXD[d.weather_code]||'';
+  el.textContent=`${Math.round(d.temperature_2m)}°${desc?' · '+desc:''}`;el.title=typeof d.apparent_temperature==='number'?`Hissedilen ${Math.round(d.apparent_temperature)}°`:''}
+
 /* ---------- tracking ---------- */
 const T={state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,start:0,elapsedBefore:0,runStart:0,last:null,watch:null,here:null,acc:null,annIdx:0,goalBefore:0};
 const M={g:9.81,f:0,armed:true,lastStep:-1e9,pending:0,events:0};
@@ -409,7 +423,7 @@ function gpsUI(acc){const g=$('#gps');let txt,cat;
   if(acc==null){txt='GPS aranıyor…';cat='wait'}else if(acc<=15){txt=`GPS iyi (±${Math.round(acc)} m)`;cat='good'}else if(acc<=35){txt=`GPS orta (±${Math.round(acc)} m)`;cat='mid'}else{txt=`GPS zayıf (±${Math.round(acc)} m). Açık alana çık.`;cat='bad'}
   $('#gpsTxt').textContent=txt;g.className='gps '+cat+(T.state==='run'?' rec':'');
   if(cat!==lastCat){lastCat=cat;$('#gpsLive').textContent=txt.replace(/\s*\(±\d+ m\)/,'')}}
-function onPos(p){const c=p.coords,pt=[c.latitude,c.longitude,p.timestamp||Date.now()];T.acc=c.accuracy;T.here=pt;gpsUI(c.accuracy);
+function onPos(p){const c=p.coords,pt=[c.latitude,c.longitude,p.timestamp||Date.now()];T.acc=c.accuracy;T.here=pt;gpsUI(c.accuracy);if(c.accuracy<500)weather(pt);
   if(maps.walk){if(!layers.me){layers.acc=L.circle(pt,{radius:c.accuracy,weight:1,color:LINE,fillOpacity:.08,interactive:false}).addTo(maps.walk);layers.me=meIcon(pt).addTo(maps.walk);maps.walk.setView(pt,16)}
     else{layers.me.setLatLng(pt);layers.acc.setLatLng(pt).setRadius(c.accuracy);if(autoPan)maps.walk.panTo(pt,{animate:false})}}
   if(T.state!=='run'||c.accuracy>35)return;
@@ -497,7 +511,7 @@ function renderHist(){const ws=sortedWalks(),tm=ws.reduce((a,w)=>a+w.dist,0),ts=
   $('#hTot').innerHTML=kpi('Toplam',nf1.format(tm/1000),'km')+kpi('Adım',nf0.format(ts),'')+kpi('Yürüyüş',ws.length,'');
   $('#hList').innerHTML=ws.length?ws.map(w=>`<button type="button" class="item" data-id="${esc(w.id)}"><span class="t">${w.fav?'<span class="tag">Rota</span>':''}${w.auto?'<span class="tag alt">Oto</span>':''}${esc(w.name)}</span><span class="m">${esc(fmtDate(w.start))} · ${nf2.format(w.dist/1000)} km · ${fmtTime(w.sec)} · ${nf0.format(w.steps)} adım</span></button>`).join(''):'<p class="sec note">Henüz yürüyüş yok. Yürü bölümünden ilk yürüyüşünü başlat.</p>'}
 function openHist(id){const w=db.walks.find(x=>x.id===id);if(!w)return;hSel=w;$('#hDetail').hidden=false;$('#hdName').textContent=w.name;
-  $('#hdMeta').textContent=`${fmtDate(w.start)} · ${nf2.format(w.dist/1000)} km · ${fmtTime(w.sec)} · tempo ${fmtPace(w.sec,w.dist)} dk/km · ${nf0.format(w.steps)} adım${w.src==='est'?' (tahmini)':''}`;
+  $('#hdMeta').textContent=`${fmtDate(w.start)} · ${nf2.format(w.dist/1000)} km · ${fmtTime(w.sec)} · tempo ${fmtPace(w.sec,w.dist)} dk/km · ${nf0.format(w.steps)} adım${w.src==='est'?' (tahmini)':''}${w.temp!=null?` · ${w.temp}°`:''}`;
   $('#hdFav').textContent=w.fav?'Kayıtlı rotalardan çıkar':'Rota olarak kaydet';const hasRoute=w.segs.some(s=>s.length>1);$('#hdFollow').hidden=!hasRoute;$('#hdGpx').hidden=!hasRoute;$('#hdFav').hidden=!hasRoute;
   if(hasL()){if(!maps.hist)maps.hist=mkMap('mapHist');setTimeout(()=>{if(!maps.hist)return;maps.hist.invalidateSize();if(layers.hist)layers.hist.remove();layers.hist=L.polyline(segsLL(w.segs),{color:LINE,weight:5}).addTo(maps.hist);if(hasRoute)maps.hist.fitBounds(layers.hist.getBounds(),{padding:[24,24]})},40)}
   $('#hDetail').scrollIntoView({block:'start'});$('#hdName').focus();speakIf(walkSpeech(w),true)}
@@ -602,7 +616,7 @@ $('#bCenter').addEventListener('click',()=>{autoPan=true;$('#bCenter').hidden=tr
 $('#bFollowClear').addEventListener('click',()=>{db.follow=null;save();drawFollow();toast('Takip edilen rota kaldırıldı.')});
 $('#svSave').addEventListener('click',()=>{const name=$('#svName').value.trim()||defaultName(T.start);
   const segs=T.segs.filter(s=>s.length>1).map(s=>s.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6),Math.max(0,Math.round((p[2]-T.start)/1000))]));
-  const w={id:T.start.toString(36),start:T.start,end:Date.now(),name,dist:Math.round(T.dist),sec:Math.round(T.elapsedBefore),steps:stepsNow(),src:stepSource(),segs,fav:false};
+  const w={id:T.start.toString(36),start:T.start,end:Date.now(),name,dist:Math.round(T.dist),sec:Math.round(T.elapsedBefore),steps:stepsNow(),src:stepSource(),segs,fav:false};const tc=wxTemp();if(tc!=null)w.temp=tc;
   db.walks=db.walks.filter(x=>x.id!==w.id);db.walks.push(w);save();$('#dlgSave').close();endWalk();speak('Kaydedildi. '+walkSpeech(w),true);toast('Yürüyüş kaydedildi.',true)});
 $('#svCont').addEventListener('click',()=>{$('#dlgSave').close();resumeWalk()});
 $('#svDel').addEventListener('click',async()=>{$('#dlgSave').close();if(await ask('Yürüyüş silinsin mi?','Bu yürüyüş kaydedilmeyecek.','Sil'))endWalk();else stopWalk()});
@@ -643,7 +657,7 @@ async function enableAuto(interactive){
     if(await ask('Otomatik kayıt için konum izni','Yürüyüşlerin app kapalıyken de kaydedilmesi için açılacak ekranda konum iznini "Her zaman izin ver" yap.','Devam')){try{await STEPS.requestPermissions({permissions:['background']})}catch(e){}}}
   const st=await STEPS.setAuto({enabled:true});autoNote(st);return st}
 async function importAuto(){try{const r=await STEPS.takeAutoWalks();const ws=(r.walks||[]).filter(w=>w&&typeof w.start==='number'&&Array.isArray(w.segs)&&!db.walks.some(x=>x.id===w.id));if(!ws.length)return;
-  ws.forEach(w=>db.walks.push({...w,name:defaultName(w.start),auto:true}));save();renderView(cur);toast(ws.length===1?'Otomatik kaydedilen bir yürüyüş Geçmiş\'e eklendi.':`${ws.length} otomatik yürüyüş Geçmiş'e eklendi.`)}catch(e){}}
+  ws.forEach(w=>{const n={...w,name:defaultName(w.start),auto:true};const tc=wxTemp();if(tc!=null&&Date.now()-w.end<60*60000)n.temp=tc;db.walks.push(n)});save();renderView(cur);toast(ws.length===1?'Otomatik kaydedilen bir yürüyüş Geçmiş\'e eklendi.':`${ws.length} otomatik yürüyüş Geçmiş'e eklendi.`)}catch(e){}}
 async function pollAuto(){try{const st=await STEPS.getAuto();const on=!!st.active&&T.state==='idle';$('#autoBar').hidden=!on;
   if(on)$('#autoTxt').textContent=`${nf2.format((st.dist||0)/1000)} km · ${fmtTime((Date.now()-st.start)/1000)}`;
   if(autoWas&&!st.active)importAuto();autoWas=!!st.active}catch(e){}}
