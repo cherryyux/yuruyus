@@ -89,6 +89,7 @@ button:active{transform:translateY(1px)}
 .legend i{display:inline-block;width:.9rem;height:.9rem;border-radius:3px;vertical-align:-.1rem;margin-right:.3rem}
 .item{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:.8rem 1rem;min-height:3.6rem;gap:.15rem}
 .item .t{font-weight:600;font-size:1.05rem}.item .m{color:var(--mut);font-size:.9rem;font-weight:500}
+.tag.alt{background:var(--mut)}
 .tag{display:inline-block;font-size:.75rem;font-weight:700;color:#fff;background:var(--red);border-radius:.3rem;padding:0 .35rem;margin-right:.35rem;vertical-align:.1rem}
 .sh{padding:0 1rem;margin-top:1.4rem}
 .detail{background:var(--card);border-block:1px solid var(--line)}
@@ -129,6 +130,7 @@ dialog .btnrow button{flex:1 1 9rem}
     <div id="mapWalk" class="map" role="img" aria-label="Harita: konumun ve yürüdüğün yol"></div>
     <button id="bCenter" type="button" hidden>Konumuma git</button>
   </div>
+  <div id="autoBar" class="follow nativeonly" hidden><span>Otomatik kayıt sürüyor · <b id="autoTxt"></b></span><button id="bAutoStop" type="button">Bitir</button></div>
   <div id="followBar" class="follow" hidden><span>Takip edilen rota: <b id="followName"></b></span><button id="bFollowClear" type="button">Kaldır</button></div>
   <div class="gps" id="gps"><span class="dot" aria-hidden="true"></span><span id="gpsTxt">GPS kapalı</span></div>
   <p id="gpsLive" class="sr" aria-live="polite"></p>
@@ -242,6 +244,8 @@ dialog .btnrow button{flex:1 1 9rem}
   <h2 id="h-set" tabindex="-1">Ayarlar</h2>
   <label class="f">Günlük hedef türü<select id="setGoalType"><option value="steps">Adım</option><option value="km">Kilometre</option><option value="min">Dakika</option></select></label>
   <label class="f">Günlük hedef<input id="setGoal" type="number" inputmode="decimal" min="0.5"></label>
+  <label class="chk nativeonly"><input type="checkbox" id="setAuto"> Yürüyüşleri otomatik kaydet</label>
+  <p class="note nativeonly" id="autoNote" style="margin-top:-.6rem;margin-bottom:1rem">Yürüdüğünü algılayınca rota kaydı kendiliğinden başlar, durunca biter.</p>
   <label class="f">Adım uzunluğu (cm)<input id="setStride" type="number" inputmode="numeric" min="30" max="130"><span class="note">Sensör çalışmazsa adımlar mesafeden bununla hesaplanır.</span></label>
   <label class="f webonly">Yürürken sesli bilgi<select id="setVoice"><option value="0">Kapalı</option><option value="0.5">Her 500 metrede</option><option value="1">Her kilometrede</option><option value="2">Her 2 kilometrede</option></select></label>
   <label class="chk webonly"><input type="checkbox" id="setAutoRead"> Ekranları sesli oku</label>
@@ -304,7 +308,7 @@ const KEY='yuruyus.v1',AKEY='yuruyus.active';
 const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 const LINE='#e0261d',FOLLOW='#2b59c3';
 const MONTHS=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
-const DEF={goalType:'steps',goal:8000,stride:70,voice:0,autoRead:false,fs:18};
+const DEF={goalType:'steps',goal:8000,stride:70,voice:0,autoRead:false,fs:18,autoWalk:true};
 const GOALDEF={steps:8000,km:5,min:45};
 let db={walks:[],manual:{},settings:{...DEF},goalSaid:'',follow:null};
 try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)db={...db,...j,settings:{...DEF,...(j.settings||{})}}}catch(e){}
@@ -423,7 +427,7 @@ async function startWalk(){
   if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){try{await DeviceMotionEvent.requestPermission()}catch(e){}}
   Object.assign(T,{state:'run',segs:[[]],dist:0,motionSteps:0,useMotion:false,start:Date.now(),elapsedBefore:0,runStart:Date.now(),last:null,annIdx:0,nSteps:0,segRaw:null});
   T.goalBefore=todayVal();Object.assign(M,{events:0,pending:0,lastStep:-1e9,armed:true,f:0});
-  if(NATIVE){bgMode=null;ensureWatch(true,true);readRaw().then(raw=>{if(T.state==='run'&&T.segRaw==null)T.segRaw=raw})}
+  if(NATIVE){STEPS.setManual({active:true}).catch(()=>{});$('#autoBar').hidden=true;bgMode=null;ensureWatch(true,true);readRaw().then(raw=>{if(T.state==='run'&&T.segRaw==null)T.segRaw=raw})}
   else{setTimeout(()=>{if(T.state!=='idle'){T.useMotion=M.events>10;renderWalk()}},3000);ensureWatch()}
   autoPan=true;$('#bCenter').hidden=true;lockOn();uiRun();renderWalk();persistActive();
   speak('Yürüyüş başladı.',true)}
@@ -434,10 +438,10 @@ async function stopWalk(){if(T.state==='run'){if(NATIVE)await readRaw();T.elapse
   const sum=`${nf2.format(T.dist/1000)} km · ${fmtTime(T.elapsedBefore)} · ${nf0.format(stepsNow())} adım`;
   $('#svSum').textContent=sum;$('#svName').value=defaultName(T.start);$('#dlgSave').showModal();
   speak(`Yürüyüş durdu. ${sayKm(T.dist)}, ${sayTime(T.elapsedBefore)}, ${nf0.format(stepsNow())} adım. Kaydet, devam et ya da sil.`,true)}
-function endWalk(){Object.assign(T,{state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,elapsedBefore:0,last:null,nSteps:0,segRaw:null});stopWatch();lockOff();persistActive();drawTrack();pocket(false);uiRun();renderWalk();gpsUI(T.acc);if(T.watch==null){$('#gpsTxt').textContent='GPS kapalı';$('#gps').className='gps'}}
+function endWalk(){if(NATIVE)STEPS.setManual({active:false}).catch(()=>{});Object.assign(T,{state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,elapsedBefore:0,last:null,nSteps:0,segRaw:null});stopWatch();lockOff();persistActive();drawTrack();pocket(false);uiRun();renderWalk();gpsUI(T.acc);if(T.watch==null){$('#gpsTxt').textContent='GPS kapalı';$('#gps').className='gps'}}
 function uiRun(){const idle=T.state==='idle';$('#bStart').hidden=!idle;$('#runBtns').hidden=idle;$('#runBtns2').hidden=idle;$('#bPause').textContent=T.state==='pause'?'Devam et':'Duraklat';$('#gps').classList.toggle('rec',T.state==='run')}
 function persistActive(){try{if(T.state==='idle')localStorage.removeItem(AKEY);else localStorage.setItem(AKEY,JSON.stringify({segs:T.segs,dist:T.dist,motionSteps:T.motionSteps,useMotion:T.useMotion,start:T.start,elapsedBefore:elapsed(),annIdx:T.annIdx,nSteps:T.state==='run'?nativeWalkSteps():(T.nSteps||0)}))}catch(e){}}
-function restoreActive(){try{const a=JSON.parse(localStorage.getItem(AKEY)||'null');if(!a||!a.start)return;Object.assign(T,a,{state:'pause',last:null,segRaw:null});drawTrack();uiRun();renderWalk();ensureWatch(true,false);toast('Yarım kalan yürüyüş geri geldi. Devam et ya da Bitir.',true)}catch(e){}}
+function restoreActive(){try{const a=JSON.parse(localStorage.getItem(AKEY)||'null');if(!a||!a.start)return;Object.assign(T,a,{state:'pause',last:null,segRaw:null});drawTrack();uiRun();renderWalk();ensureWatch(true,false);if(NATIVE)STEPS.setManual({active:true}).catch(()=>{});toast('Yarım kalan yürüyüş geri geldi. Devam et ya da Bitir.',true)}catch(e){}}
 
 function renderWalk(){const s=elapsed();$('#sTime').textContent=fmtTime(s);$('#sDist').textContent=nf2.format(T.dist/1000);$('#sPace').textContent=fmtPace(s,T.dist);$('#sSteps').textContent=nf0.format(stepsNow());
   $('#stepSrc').textContent=T.state==='idle'?'':stepSource()==='sensor'?'(sensör)':'(tahmini)';$('#sToday').textContent=fmtGoal(todayVal(),false);$('#sTodayU').textContent='· hedef '+fmtGoal(S().goal,true)}
@@ -474,7 +478,7 @@ const sortedWalks=()=>[...db.walks].sort((a,b)=>b.start-a.start);
 const walkSpeech=w=>`${new Date(w.start).getDate()} ${MONTHS[new Date(w.start).getMonth()]}, ${w.name}: ${sayKm(w.dist)}, ${sayTime(w.sec)}, ${nf0.format(w.steps)} adım.`;
 function renderHist(){const ws=sortedWalks(),tm=ws.reduce((a,w)=>a+w.dist,0),ts=ws.reduce((a,w)=>a+w.steps,0);
   $('#hTot').innerHTML=kpi('Toplam',nf1.format(tm/1000),'km')+kpi('Adım',nf0.format(ts),'')+kpi('Yürüyüş',ws.length,'');
-  $('#hList').innerHTML=ws.length?ws.map(w=>`<button type="button" class="item" data-id="${esc(w.id)}"><span class="t">${w.fav?'<span class="tag">Rota</span>':''}${esc(w.name)}</span><span class="m">${esc(fmtDate(w.start))} · ${nf2.format(w.dist/1000)} km · ${fmtTime(w.sec)} · ${nf0.format(w.steps)} adım</span></button>`).join(''):'<p class="sec note">Henüz yürüyüş yok. Yürü bölümünden ilk yürüyüşünü başlat.</p>'}
+  $('#hList').innerHTML=ws.length?ws.map(w=>`<button type="button" class="item" data-id="${esc(w.id)}"><span class="t">${w.fav?'<span class="tag">Rota</span>':''}${w.auto?'<span class="tag alt">Oto</span>':''}${esc(w.name)}</span><span class="m">${esc(fmtDate(w.start))} · ${nf2.format(w.dist/1000)} km · ${fmtTime(w.sec)} · ${nf0.format(w.steps)} adım</span></button>`).join(''):'<p class="sec note">Henüz yürüyüş yok. Yürü bölümünden ilk yürüyüşünü başlat.</p>'}
 function openHist(id){const w=db.walks.find(x=>x.id===id);if(!w)return;hSel=w;$('#hDetail').hidden=false;$('#hdName').textContent=w.name;
   $('#hdMeta').textContent=`${fmtDate(w.start)} · ${nf2.format(w.dist/1000)} km · ${fmtTime(w.sec)} · tempo ${fmtPace(w.sec,w.dist)} dk/km · ${nf0.format(w.steps)} adım${w.src==='est'?' (tahmini)':''}`;
   $('#hdFav').textContent=w.fav?'Kayıtlı rotalardan çıkar':'Rota olarak kaydet';const hasRoute=w.segs.some(s=>s.length>1);$('#hdFollow').hidden=!hasRoute;$('#hdGpx').hidden=!hasRoute;$('#hdFav').hidden=!hasRoute;
@@ -539,12 +543,14 @@ $('#bSettings').addEventListener('click',()=>show('set',true));
 
 /* ---------- settings ---------- */
 function applyFs(){document.documentElement.style.setProperty('--fs',(+S().fs||18)+'px')}
-function fillSettings(){const s=S();$('#setGoalType').value=s.goalType;$('#setGoal').value=s.goal;$('#setGoal').step=s.goalType==='km'?'0.5':'1';$('#setStride').value=s.stride;$('#setVoice').value=String(s.voice);$('#setAutoRead').checked=!!s.autoRead;$('#setFs').value=String(s.fs)}
+function fillSettings(){const s=S();$('#setGoalType').value=s.goalType;$('#setGoal').value=s.goal;$('#setGoal').step=s.goalType==='km'?'0.5':'1';$('#setStride').value=s.stride;$('#setVoice').value=String(s.voice);$('#setAutoRead').checked=!!s.autoRead;$('#setAuto').checked=s.autoWalk!==false;$('#setFs').value=String(s.fs)}
 $('#setGoalType').addEventListener('change',e=>{S().goalType=e.target.value;S().goal=GOALDEF[e.target.value];save();fillSettings();toast(`Hedef: günde ${sayGoal(S().goal)}`)});
 $('#setGoal').addEventListener('change',e=>{const v=+e.target.value;if(v>0){S().goal=v;save();toast(`Hedef: günde ${sayGoal(v)}`)}else fillSettings()});
 $('#setStride').addEventListener('change',e=>{const v=+e.target.value;if(v>=30&&v<=130){S().stride=v;save()}else fillSettings()});
 $('#setVoice').addEventListener('change',e=>{S().voice=+e.target.value;save()});
 $('#setAutoRead').addEventListener('change',e=>{S().autoRead=e.target.checked;save();speak(e.target.checked?'Sesli okuma açık.':'Sesli okuma kapalı.',true)});
+$('#setAuto').addEventListener('change',async e=>{S().autoWalk=e.target.checked;save();if(!NATIVE)return;if(e.target.checked)await enableAuto(true);else{try{autoNote(await STEPS.setAuto({enabled:false}))}catch(err){}}});
+$('#bAutoStop').addEventListener('click',()=>{if(!NATIVE)return;STEPS.stopAuto().catch(()=>{});toast('Kayıt bitiriliyor…');setTimeout(pollAuto,2500)});
 $('#setFs').addEventListener('change',e=>{S().fs=+e.target.value;save();applyFs()});
 $('#bTestVoice').addEventListener('click',()=>{pickVoice();speak('Merhaba. Yürürken sana bu sesle bilgi vereceğim.',true);if(!trVoice&&'speechSynthesis' in window)setTimeout(()=>{if(!trVoice)toast('Türkçe ses bulunamadı. Telefon ayarlarında metin okuma için Türkçe sesi indir.',true)},600)});
 $('#bGoalEdit').addEventListener('click',()=>show('set',true));
@@ -604,6 +610,19 @@ drawFollow(false);renderWalk();uiRun();restoreActive();
 if(NATIVE){nativeInit()}
 else{if(navigator.permissions?.query){navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')ensureWatch();else if(T.state==='idle')$('#gpsTxt').textContent='Başlat\'a basınca konum izni istenecek.'}).catch(()=>{})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}
+let autoWas=false;
+function autoNote(st){const n=$('#autoNote');if(!n||!st)return;n.textContent=!st.enabled?'Kapalı. Yürüyüşleri sadece sen başlatırsın.':st.canRun?'Açık. Yürüdüğünü algılayınca rota kaydı kendiliğinden başlar, durunca biter ve Geçmiş\'e eklenir.':'İzin eksik, otomatik kayıt çalışmıyor. Telefon Ayarları > Uygulamalar > Yürüyüş > İzinler: Konum "Her zaman izin ver", Fiziksel aktivite "İzin ver" olmalı.'}
+async function enableAuto(interactive){
+  let p=await STEPS.checkPermissions();
+  if(p.location!=='granted'&&(interactive||!db.autoAskedLoc)){db.autoAskedLoc=true;save();try{await STEPS.requestPermissions({permissions:['location']})}catch(e){}p=await STEPS.checkPermissions()}
+  if(p.location==='granted'&&p.background!=='granted'&&(interactive||!db.autoAsked)){db.autoAsked=true;save();
+    if(await ask('Otomatik kayıt için konum izni','Yürüyüşlerin app kapalıyken de kaydedilmesi için açılacak ekranda konum iznini "Her zaman izin ver" yap.','Devam')){try{await STEPS.requestPermissions({permissions:['background']})}catch(e){}}}
+  const st=await STEPS.setAuto({enabled:true});autoNote(st);return st}
+async function importAuto(){try{const r=await STEPS.takeAutoWalks();const ws=(r.walks||[]).filter(w=>w&&typeof w.start==='number'&&Array.isArray(w.segs)&&!db.walks.some(x=>x.id===w.id));if(!ws.length)return;
+  ws.forEach(w=>db.walks.push({...w,name:defaultName(w.start),auto:true}));save();renderView(cur);toast(ws.length===1?'Otomatik kaydedilen bir yürüyüş Geçmiş\'e eklendi.':`${ws.length} otomatik yürüyüş Geçmiş'e eklendi.`)}catch(e){}}
+async function pollAuto(){try{const st=await STEPS.getAuto();const on=!!st.active&&T.state==='idle';$('#autoBar').hidden=!on;
+  if(on)$('#autoTxt').textContent=`${nf2.format((st.dist||0)/1000)} km · ${fmtTime((Date.now()-st.start)/1000)}`;
+  if(autoWas&&!st.active)importAuto();autoWas=!!st.active}catch(e){}}
 async function nativeInit(){
   try{let st=await STEPS.getState();NS.days=st.days||{};
     if(st.available&&!st.granted){try{await STEPS.requestPermissions({permissions:['activity','notifications']})}catch(e){}}
@@ -613,9 +632,11 @@ async function nativeInit(){
     if(!st.available)$('#stepNote').textContent='Bu telefonda adım sensörü yok. Adımlar yürüyüş mesafesinden hesaplanır.';
     else if(!st.granted){$('#stepNote').textContent='Adım saymak için Fiziksel aktivite izni lazım: Telefon Ayarları > Uygulamalar > Yürüyüş > İzinler.';toast('Adım saymak için Fiziksel aktivite iznini aç.')}
   }catch(e){NS.ok=false}
+  try{if(S().autoWalk!==false)await enableAuto(false);else autoNote(await STEPS.setAuto({enabled:false}))}catch(e){}
   if(T.state==='idle')ensureWatch(false,false);
-  renderView(cur);
-  APP.addListener('resume',async()=>{try{const st=await STEPS.getState();NS.days=st.days||{};if(!NS.ok&&st.available&&st.granted){const s2=await STEPS.start();NS.ok=true;NS.raw=s2.raw>=0?s2.raw:null}}catch(e){}if(T.state==='idle')ensureWatch(false,false);renderView(cur)});
+  renderView(cur);importAuto();pollAuto();
+  setInterval(()=>{if(document.visibilityState==='visible')pollAuto()},5000);
+  APP.addListener('resume',async()=>{try{const st=await STEPS.getState();NS.days=st.days||{};if(!NS.ok&&st.available&&st.granted){const s2=await STEPS.start();NS.ok=true;NS.raw=s2.raw>=0?s2.raw:null}}catch(e){}if(T.state==='idle')ensureWatch(false,false);renderView(cur);importAuto();pollAuto();try{autoNote(await STEPS.getAuto())}catch(e){}});
   APP.addListener('pause',()=>{persistActive();if(T.state==='idle')stopWatch()});
   APP.addListener('backButton',()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return}if(pocketOn){pocket(false);return}if(cur!=='walk'){show('walk');return}APP.minimizeApp()});
 }
