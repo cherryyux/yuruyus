@@ -8,6 +8,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -20,7 +21,9 @@ import com.getcapacitor.annotation.Permission;
     name = "Steps",
     permissions = {
         @Permission(alias = "activity", strings = { Manifest.permission.ACTIVITY_RECOGNITION }),
-        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
+        @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
+        @Permission(alias = "background", strings = { Manifest.permission.ACCESS_BACKGROUND_LOCATION })
     }
 )
 public class StepsPlugin extends Plugin implements SensorEventListener {
@@ -32,6 +35,7 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
     public void load() {
         sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
         sensor = StepStore.sensor(getContext());
+        if (AutoWalk.enabled(getContext())) AutoWalk.register(getContext());
     }
 
     private boolean activityGranted() {
@@ -89,6 +93,65 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
             if (raw >= 0) r.put("raw", (double) raw);
             call.resolve(r);
         }).start();
+    }
+
+    /* ---------- automatic walk recording ---------- */
+
+    private JSObject autoState() {
+        Context c = getContext();
+        JSObject r = new JSObject();
+        r.put("enabled", AutoWalk.enabled(c));
+        r.put("canRun", AutoWalk.canRun(c));
+        r.put("background", AutoWalk.backgroundGranted(c));
+        r.put("active", AutoWalkService.running);
+        r.put("start", AutoWalkService.sStart);
+        r.put("dist", AutoWalkService.sDist);
+        return r;
+    }
+
+    @PluginMethod
+    public void setAuto(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        AutoWalk.setEnabled(getContext(), on);
+        if (on) {
+            AutoWalk.register(getContext());
+        } else {
+            AutoWalk.unregister(getContext());
+            AutoWalk.command(getContext(), AutoWalkService.ACTION_STOP);
+        }
+        call.resolve(autoState());
+    }
+
+    @PluginMethod
+    public void getAuto(PluginCall call) {
+        call.resolve(autoState());
+    }
+
+    @PluginMethod
+    public void stopAuto(PluginCall call) {
+        AutoWalk.command(getContext(), AutoWalkService.ACTION_STOP);
+        call.resolve(autoState());
+    }
+
+    /** A manual walk is running: automatic recording stays out of the way. */
+    @PluginMethod
+    public void setManual(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("active", false));
+        AutoWalk.setManual(getContext(), on);
+        if (on) AutoWalk.command(getContext(), AutoWalkService.ACTION_STOP);
+        call.resolve(autoState());
+    }
+
+    /** Returns walks recorded automatically since the last call, and forgets them. */
+    @PluginMethod
+    public void takeAutoWalks(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            r.put("walks", new JSArray(AutoWalk.takePending(getContext())));
+        } catch (Exception e) {
+            r.put("walks", new JSArray());
+        }
+        call.resolve(r);
     }
 
     @Override
