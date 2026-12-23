@@ -11,7 +11,7 @@ www/index.html  (arayüz + mantık, veriler localStorage'da)
    │
    ├─ StepsPlugin.java ── adım sensörü, otomatik kayıt, yerler, güncelleme, metronom
    │     ├─ StepStore / StepWorker ── adımları gün gün saklar, 15 dakikada bir arka planda kaydeder
-   │     ├─ Metronome ── ekran kapalıyken de tık sesi çalar
+   │     ├─ Metronome / MetronomeService ── ekran kapalıyken, GPS kaydı yokken de tık sesi çalar
    │     ├─ AutoWalk / AutoWalkService / TransitionReceiver ── yürümeye başladığını fark edip GPS kaydı başlatır
    │     └─ Places ── bir yerde bir süre kaldığını fark eder, "burayı kaydedeyim mi?" diye sorar
    │
@@ -45,8 +45,8 @@ Kod `/* ---------- bölüm ---------- */` başlıklarıyla ayrılmış. Bu başl
 | `maps` | Leaflet haritasını kurar. |
 | `weather` | Open-Meteo'dan hava durumu (anahtar gerekmez), 15 dakikada bir. |
 | `cadence (adım/dk)` | Ritim: son 30 saniyedeki adımlardan dakikadaki adım sayısını hesaplar (`cadNow`). Adımlar kaydın her dakikasına dağıtılır (`CAD.min`); 100 ve üstü adım atılan dakikalar kardiyo sayılır (`cardioMin`). Eşikler `CARDIO=100`, `BRISK=130` (tempolu). |
-| `metronome` | Metronom düğmesi ve tempo seçimi (−/+ 5, sayıya basınca elle yazılır, 60–200). Telefonda Java'daki `Metronome`'u çalıştırır, tarayıcıda Web Audio ile tık sesi üretir. Kayıt bitince kendiliğinden durur. |
-| `tracking` | Kayıt motoru: `startWalk`, `pauseWalk`, `resumeWalk`, `stopWalk`, `endWalk`. GPS noktaları `onPos`'a gelir. Adım kaynağı sırayla: telefonun adım sensörü, yoksa ivmeölçer, o da yoksa mesafeden tahmin. |
+| `metronome` | Metronom düğmesi ve tempo seçimi (−/+ 5, sayıya basınca elle yazılır, 60–200). Telefonda Java'daki `MetronomeService`'i çalıştırır, tarayıcıda Web Audio ile tık sesi üretir. Kayıt bitince kendiliğinden durur. `metSync` 5 saniyede bir telefondaki metronomun gerçekten çalıp çalmadığını sorar; bildirimden durdurulursa düğme de kapanır. |
+| `tracking` | Kayıt motoru: `startWalk`, `pauseWalk`, `resumeWalk`, `stopWalk`, `endWalk`. GPS noktaları `onPos`'a gelir. Adım kaynağı sırayla: telefonun adım sensörü, yoksa ivmeölçer, o da yoksa mesafeden tahmin. Adımlar GPS'e bağlı değil; GPS çalışmazsa `keepAlive` app'i uyanık tutar. |
 | `pocket` | Cepteyken kullanılan büyük yazılı sade ekran. |
 | `follow` | Daha önceki bir rotayı haritada takip etme. |
 | `goal view`, `history` | Hedef ekranı ve geçmiş aktiviteler. |
@@ -72,13 +72,15 @@ Telefonun depolaması dolarsa kayıt başarısız olur ve ekranda uyarı çıkar
 
 | Dosya | Ne iş yapar |
 |---|---|
-| `StepsPlugin.java` | JS ile Java arasındaki köprü. Metotlar: `start`, `read`, `getState`, `setAuto`, `stopAuto`, `setManual`, `takeAutoWalks`, `setPlaces`, `getPlaceCandidate`, `dismissCandidate`, `takeStays`, `installUpdate`, `metronome`. Her adım olayında adımın gerçek zamanını (`t`) da gönderir; ritim hesabı buna dayanır. |
+| `StepsPlugin.java` | JS ile Java arasındaki köprü. Metotlar: `start`, `read`, `getState`, `setAuto`, `stopAuto`, `setManual`, `takeAutoWalks`, `setPlaces`, `getPlaceCandidate`, `dismissCandidate`, `takeStays`, `installUpdate`, `metronome`, `getMetronome`, `keepAlive`. Her adım olayında adımın gerçek zamanını (`t`) da gönderir; ritim hesabı buna dayanır. |
 | `StepStore.java` | Telefonun adım sayacı açılıştan beri toplam sayıyı verir. Bu dosya son okumayı hatırlayıp farkı o güne ekler. |
 | `StepWorker.java` | Uygulama kapalıyken de yaklaşık 15 dakikada bir uyanıp adımları kaydeder (WorkManager). |
 | `AutoWalk.java` | Otomatik kayıt ayarları; Google Play services'ten "yürümeye/sürmeye başladı" haberlerini ister. |
 | `TransitionReceiver.java` | Bu haberleri alır; aktivite başlayınca kaydı başlatır. |
 | `AutoWalkService.java` | Uygulama kapalıyken GPS'le kaydeden arka plan servisi. Birkaç dakika hareket olmazsa kaydı bitirir; yürüyüşten bisiklete geçersen yeni aktivite başlatır. Adımları dakika dakika sayıp kardiyo dakikalarını (`cardio`) da kaydeder. |
-| `Metronome.java` | Seçilen tempoda kısa tık sesi çalar. Kendi iş parçacığında çalıştığı için ekran kapalıyken de devam eder; müziği durdurmaz, üstüne çalar. |
+| `KeepAliveService.java` | GPS çalışmadan süren bir aktivitede (yoga, dans, konum izni yokken ya da konum kapalıyken yürüyüş) app'i uyanık tutan ön plan servisi. Böylece ekran kapalıyken de adım, ritim ve kardiyo dakikaları canlı sayılmaya devam eder. GPS'li kayıtta bu işi GPS servisi zaten yapıyor. |
+| `Metronome.java` | `MetronomeService`'i başlatıp durduran kısa yardımcı. |
+| `MetronomeService.java` | Seçilen tempoda kısa tık sesi çalan ön plan servisi (bildirimde "Metronom açık" görünür, oradan durdurulabilir). Ön plan servisi olduğu için Android onu arka planda dondurmaz; GPS kaydı olmasa da çalışır. Kulaklık ya da Bluetooth bağlantısı değişip ses çıkışı bozulursa yenisini kurup devam eder. Müziği durdurmaz, üstüne çalar. |
 | `Places.java` | Telefon durunca bir konum alır; orada yeterince kalırsan "durak" sayar, bilinmeyen bir yerse bildirimle kaydetmek isteyip istemediğini sorar. |
 | `BootReceiver.java` | Telefon yeniden başlayınca ya da uygulama güncellenince otomatik kayıt kurulumunu yeniler. |
 | `MainActivity.java` | Uygulamanın ana ekranı. |

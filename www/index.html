@@ -502,7 +502,7 @@ function onPos(p){const c=p.coords,pt=[c.latitude,c.longitude,p.timestamp||Date.
   if(d/dt>tp(T).max)return;
   T.dist+=d;seg.push(pt);T.last=pt;drawTrack();if(Date.now()-lastPersist>15000){persistActive();lastPersist=Date.now()}
   const v=+S().voice;if(v>0){const n=Math.floor(T.dist/(v*1000));if(n>T.annIdx){T.annIdx=n;speak(statusSpeech())}}}
-function onGeoErr(e){if(e.code===1){const m=NATIVE?'Konum izni yok. Telefon Ayarları > Uygulamalar > Yürüyüş > İzinler > Konum.':'Konum izni yok. Tarayıcı ayarlarından bu siteye konum izni ver.';$('#gpsTxt').textContent=m;$('#gps').className='gps bad';toast(m)}else gpsUI(null)}
+function onGeoErr(e){if(T.state!=='idle')keepAlive(true);if(e.code===1){const m=NATIVE?'Konum izni yok. Telefon Ayarları > Uygulamalar > Yürüyüş > İzinler > Konum.':'Konum izni yok. Tarayıcı ayarlarından bu siteye konum izni ver.';$('#gpsTxt').textContent=m;$('#gps').className='gps bad';toast(m)}else gpsUI(null)}
 let bgId=null,bgMode=null,bgSeq=0;
 async function nativeWatch(background,ask){const my=++bgSeq;const old=bgId;bgId=null;if(old)try{await BG.removeWatcher({id:old})}catch(e){}
   const o={requestPermissions:!!ask,stale:false,distanceFilter:0};if(background){o.backgroundTitle=tp(T).n+' kaydediliyor';o.backgroundMessage='Mesafe ve rota kaydediliyor. Açmak için dokun.'}
@@ -527,7 +527,7 @@ async function startWalk(){
   if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){try{await DeviceMotionEvent.requestPermission()}catch(e){}}
   CAD.s=[];CAD.min={};Object.assign(T,{type,state:'run',segs:[[]],dist:0,motionSteps:0,useMotion:false,start:Date.now(),elapsedBefore:0,runStart:Date.now(),last:null,annIdx:0,nSteps:0,segRaw:null});
   T.goalBefore=todayVal();Object.assign(M,{events:0,pending:0,lastStep:-1e9,armed:true,f:0});
-  if(NATIVE){STEPS.setManual({active:true}).catch(()=>{});$('#autoBar').hidden=true;if(gps){bgMode=null;ensureWatch(true,true)}readRaw().then(raw=>{if(T.state==='run'&&T.segRaw==null)T.segRaw=raw})}
+  if(NATIVE){STEPS.setManual({active:true}).catch(()=>{});$('#autoBar').hidden=true;if(gps){bgMode=null;ensureWatch(true,true);setTimeout(()=>{if(T.state!=='idle'&&!bgId)keepAlive(true)},15000)}else keepAlive(true);readRaw().then(raw=>{if(T.state==='run'&&T.segRaw==null)T.segRaw=raw})}
   else{setTimeout(()=>{if(T.state!=='idle'){T.useMotion=M.events>10;renderWalk()}},3000);if(gps)ensureWatch()}
   autoPan=true;$('#bCenter').hidden=true;lockOn();uiRun();renderWalk();persistActive();
   typeUI();speak(TYPES[type].n+' başladı.',true)}
@@ -548,22 +548,26 @@ const avgCad=w=>w.cad||(tp(w).steps&&w.steps&&w.sec>=60?Math.round(w.steps/(w.se
 
 /* ---------- metronome ---------- */
 // Telefonda Java'daki Metronome çalar (ekran kapalıyken de); tarayıcıda Web Audio
-const MET={on:false,ctx:null,timer:null,next:0};
+const MET={on:false,ctx:null,timer:null,next:0,changed:0};
 const metBpm=()=>Math.max(60,Math.min(200,Math.round(+S().metroBpm||110)));
 function metUI(){const b=$('#bMetro');b.setAttribute('aria-pressed',String(MET.on));b.textContent=MET.on?'Metronom açık':'Metronom';$('#bpmVal').textContent=metBpm()}
-async function metSet(on){MET.on=on;metUI();
+async function metSet(on){MET.on=on;MET.changed=Date.now();metUI();
   if(NATIVE){try{await STEPS.metronome({on,bpm:metBpm()})}catch(e){}return}
   clearInterval(MET.timer);MET.timer=null;if(!on)return;
   try{MET.ctx=MET.ctx||new(window.AudioContext||window.webkitAudioContext)();await MET.ctx.resume()}catch(e){MET.on=false;metUI();toast('Bu cihazda ses çalınamıyor.');return}
   MET.next=MET.ctx.currentTime+.05;
   MET.timer=setInterval(()=>{const c=MET.ctx;while(MET.next<c.currentTime+.15){const o=c.createOscillator(),g=c.createGain();o.frequency.value=1600;
     g.gain.setValueAtTime(.5,MET.next);g.gain.exponentialRampToValueAtTime(.001,MET.next+.03);o.connect(g).connect(c.destination);o.start(MET.next);o.stop(MET.next+.04);MET.next+=60/metBpm()}},25)}
+// Telefondaki metronom gerçekten çalıyor mu? Düğme her zaman doğruyu göstersin (bildirimden durdurulursa da)
+async function metSync(){if(!NATIVE||Date.now()-MET.changed<4000)return;try{const r=await STEPS.getMetronome();if(!!r.on!==MET.on){MET.on=!!r.on;metUI()}}catch(e){}}
 function metTo(v){S().metroBpm=Math.max(60,Math.min(200,Math.round(v)));save();metUI();if(MET.on)metSet(true)}
 $('#bMetro').addEventListener('click',()=>metSet(!MET.on));
 $('#bpmDown').addEventListener('click',()=>metTo(metBpm()-5));
 $('#bpmUp').addEventListener('click',()=>metTo(metBpm()+5));
 $('#bpmVal').addEventListener('click',async()=>{const v=await ask('Metronom temposu','Dakikada kaç vuruş olsun? 60 ile 200 arası bir sayı yaz.','Tamam',String(metBpm()));if(v&&+v>0)metTo(+v)});
 
+// GPS çalışmıyorsa (izin yok, konum kapalı ya da GPS'siz aktivite) app'i uyanık tutan bildirim; adım sensörü GPS'e bağlı değil
+function keepAlive(on){if(NATIVE)STEPS.keepAlive({on,title:tp(T).n+' kaydediliyor'}).catch(()=>{})}
 function closeSeg(){if(T.segRaw!=null&&NS.raw!=null)T.nSteps=(T.nSteps||0)+Math.max(0,NS.raw-T.segRaw);T.segRaw=null}
 function pauseWalk(){if(T.state!=='run')return;T.elapsedBefore=elapsed();closeSeg();CAD.s=[];T.state='pause';T.last=null;uiRun();persistActive();speak('Duraklatıldı.',true)}
 function resumeWalk(){if(T.state!=='pause')return;CAD.s=[];T.state='run';T.runStart=Date.now();T.segs.push([]);T.last=null;T.segRaw=NS.raw;if(tp(T).gps)ensureWatch(true,true);lockOn();uiRun();speak('Devam ediyoruz.',true)}
@@ -572,10 +576,10 @@ async function stopWalk(){if(T.state==='run'){if(NATIVE)await readRaw();T.elapse
   const sum=[t.gps?`${nf2.format(T.dist/1000)} km`:'',fmtTime(T.elapsedBefore),t.steps?`${nf0.format(st)} adım`:'',av?`ort. ${av} adım/dk`:'',t.steps&&Object.keys(CAD.min).length?`${cm} dk kardiyo`:''].filter(Boolean).join(' · ');
   $('#svT').textContent=t.n+' bitti';$('#svSum').textContent=sum;$('#svName').value=defaultName(T.start,T.type);$('#dlgSave').showModal();
   speak(`Yürüyüş durdu. ${sayKm(T.dist)}, ${sayTime(T.elapsedBefore)}, ${nf0.format(stepsNow())} adım. Kaydet, devam et ya da sil.`,true)}
-function endWalk(){if(NATIVE)STEPS.setManual({active:false}).catch(()=>{});if(MET.on)metSet(false);CAD.s=[];CAD.min={};Object.assign(T,{state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,elapsedBefore:0,last:null,nSteps:0,segRaw:null});stopWatch();typeUI();lockOff();persistActive();drawTrack();pocket(false);uiRun();renderWalk();gpsUI(T.acc);if(T.watch==null){$('#gpsTxt').textContent='GPS kapalı';$('#gps').className='gps'}}
+function endWalk(){if(NATIVE)STEPS.setManual({active:false}).catch(()=>{});keepAlive(false);if(MET.on)metSet(false);CAD.s=[];CAD.min={};Object.assign(T,{state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,elapsedBefore:0,last:null,nSteps:0,segRaw:null});stopWatch();typeUI();lockOff();persistActive();drawTrack();pocket(false);uiRun();renderWalk();gpsUI(T.acc);if(T.watch==null){$('#gpsTxt').textContent='GPS kapalı';$('#gps').className='gps'}}
 function uiRun(){const idle=T.state==='idle';$('#types').hidden=!idle;$('#bStart').hidden=!idle;$('#runBtns').hidden=idle;$('#runBtns2').hidden=idle;$('#bPause').textContent=T.state==='pause'?'Devam et':'Duraklat';$('#gps').classList.toggle('rec',T.state==='run')}
 function persistActive(){try{if(T.state==='idle')localStorage.removeItem(AKEY);else localStorage.setItem(AKEY,JSON.stringify({type:T.type,segs:T.segs,dist:T.dist,motionSteps:T.motionSteps,useMotion:T.useMotion,start:T.start,elapsedBefore:elapsed(),annIdx:T.annIdx,nSteps:T.state==='run'?nativeWalkSteps():(T.nSteps||0),cadMin:CAD.min}))}catch(e){}}
-function restoreActive(){try{const a=JSON.parse(localStorage.getItem(AKEY)||'null');if(!a||!a.start)return;Object.assign(T,a,{state:'pause',last:null,segRaw:null});CAD.min=a.cadMin||{};CAD.s=[];drawTrack();uiRun();renderWalk();if(tp(T).gps)ensureWatch(true,false);if(NATIVE)STEPS.setManual({active:true}).catch(()=>{});typeUI();toast('Yarım kalan aktivite geri geldi. Devam et ya da Bitir.',true)}catch(e){}}
+function restoreActive(){try{const a=JSON.parse(localStorage.getItem(AKEY)||'null');if(!a||!a.start)return;Object.assign(T,a,{state:'pause',last:null,segRaw:null});CAD.min=a.cadMin||{};CAD.s=[];drawTrack();uiRun();renderWalk();if(tp(T).gps)ensureWatch(true,false);else keepAlive(true);if(NATIVE)STEPS.setManual({active:true}).catch(()=>{});typeUI();toast('Yarım kalan aktivite geri geldi. Devam et ya da Bitir.',true)}catch(e){}}
 
 function renderWalk(){const s=elapsed();$('#sTime').textContent=fmtTime(s);$('#sDist').textContent=nf2.format(T.dist/1000);$('#sPace').textContent=T.state!=='idle'&&T.type==='bike'?kmh(s,T.dist):fmtPace(s,T.dist);$('#sSteps').textContent=nf0.format(stepsNow());
   $('#stepSrc').textContent=T.state==='idle'?'':stepSource()==='sensor'?'(sensör)':'(tahmini)';$('#sToday').textContent=fmtGoal(todayVal(),false);$('#sTodayU').textContent='· hedef '+fmtGoal(S().goal,true);
@@ -847,7 +851,7 @@ async function enableAuto(interactive){
   const st=await STEPS.setAuto({enabled:true});autoNote(st);return st}
 async function importAuto(){try{const r=await STEPS.takeAutoWalks();const ws=(r.walks||[]).filter(w=>w&&typeof w.start==='number'&&Array.isArray(w.segs)&&!db.walks.some(x=>x.id===w.id));if(!ws.length)return;
   ws.forEach(w=>{const n={...w,type:TYPES[w.type]?w.type:'walk',name:defaultName(w.start,w.type),auto:true};const tc=wxTemp();if(tc!=null&&Date.now()-w.end<60*60000)n.temp=tc;db.walks.push(n)});save();renderView(cur);toast(ws.length===1?`Otomatik kaydedilen bir ${tp(ws[0]).n.toLowerCase()} Geçmiş'e eklendi.`:`${ws.length} otomatik aktivite Geçmiş'e eklendi.`)}catch(e){}}
-async function pollAuto(){try{const st=await STEPS.getAuto();const on=!!st.active&&T.state==='idle';$('#autoBar').hidden=!on;
+async function pollAuto(){metSync();try{const st=await STEPS.getAuto();const on=!!st.active&&T.state==='idle';$('#autoBar').hidden=!on;
   if(on)$('#autoTxt').textContent=`${(TYPES[st.type]||TYPES.walk).n} · ${nf2.format((st.dist||0)/1000)} km · ${fmtTime((Date.now()-st.start)/1000)}`;
   if(autoWas&&!st.active)importAuto();autoWas=!!st.active}catch(e){}}
 async function nativeInit(){
@@ -864,7 +868,7 @@ async function nativeInit(){
   syncPlaces();renderView(cur);importAuto();pollAuto();importStays();checkCandidate();checkUpdate(false);
   setInterval(()=>{if(document.visibilityState==='visible'){checkCandidate();importStays()}},60000);
   setInterval(()=>{if(document.visibilityState==='visible')pollAuto()},5000);
-  APP.addListener('resume',async()=>{try{const st=await STEPS.getState();NS.days=st.days||{};if(!NS.ok&&st.available&&st.granted){const s2=await STEPS.start();NS.ok=true;NS.raw=s2.raw>=0?s2.raw:null}}catch(e){}if(T.state==='idle')ensureWatch(false,false);renderView(cur);importAuto();pollAuto();importStays();checkCandidate();checkUpdate(false);try{autoNote(await STEPS.getAuto())}catch(e){}});
+  APP.addListener('resume',async()=>{try{const st=await STEPS.getState();NS.days=st.days||{};if(!NS.ok&&st.available&&st.granted){const s2=await STEPS.start();NS.ok=true;NS.raw=s2.raw>=0?s2.raw:null}}catch(e){}if(T.state==='idle')ensureWatch(false,false);renderView(cur);importAuto();pollAuto();metSync();importStays();checkCandidate();checkUpdate(false);try{autoNote(await STEPS.getAuto())}catch(e){}});
   APP.addListener('pause',()=>{persistActive();if(T.state==='idle')stopWatch()});
   APP.addListener('backButton',()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return}if(pocketOn){pocket(false);return}if(cur!=='walk'){show('walk');return}APP.minimizeApp()});
 }

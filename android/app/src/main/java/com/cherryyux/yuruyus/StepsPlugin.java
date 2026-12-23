@@ -293,9 +293,30 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
     public void metronome(PluginCall call) {
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
         Integer bpm = call.getInt("bpm", 110);
-        if (on) Metronome.start(bpm == null ? 110 : bpm); else Metronome.stop();
+        if (on) Metronome.start(getContext(), bpm == null ? 110 : bpm); else Metronome.stop(getContext());
+        JSObject r = new JSObject();
+        r.put("on", on);
+        r.put("bpm", bpm == null ? 110 : bpm);
+        call.resolve(r);
+    }
+
+    /** {on: true, title} keeps the app awake during an activity without GPS; {on: false} ends it. */
+    @PluginMethod
+    public void keepAlive(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (on) KeepAliveService.start(getContext(), call.getString("title", "Aktivite kaydediliyor"));
+        else KeepAliveService.stop(getContext());
+        JSObject r = new JSObject();
+        r.put("on", on);
+        call.resolve(r);
+    }
+
+    /** Is the click really playing right now? The app uses this to keep its button honest. */
+    @PluginMethod
+    public void getMetronome(PluginCall call) {
         JSObject r = new JSObject();
         r.put("on", Metronome.isRunning());
+        r.put("bpm", Metronome.bpm());
         call.resolve(r);
     }
 
@@ -318,7 +339,6 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
 
     @Override
     protected void handleOnDestroy() {
-        Metronome.stop();
         if (listening && sensorManager != null) {
             sensorManager.unregisterListener(this);
             listening = false;
