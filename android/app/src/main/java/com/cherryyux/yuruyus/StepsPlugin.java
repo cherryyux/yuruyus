@@ -311,6 +311,32 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
         call.resolve(r);
     }
 
+    /* ---------- battery ---------- */
+
+    /** Is the app exempt from battery optimisation (so Android won't pause it in the background)? */
+    @PluginMethod
+    public void batteryStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        r.put("ignoring", pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        call.resolve(r);
+    }
+
+    /** Opens Android's "let this app run in the background without limits" question. */
+    @PluginMethod
+    public void requestBattery(PluginCall call) {
+        Context c = getContext();
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Exception e) {
+            Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        }
+        call.resolve();
+    }
+
     /** Is the click really playing right now? The app uses this to keep its button honest. */
     @PluginMethod
     public void getMetronome(PluginCall call) {

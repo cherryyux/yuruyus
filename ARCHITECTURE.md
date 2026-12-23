@@ -55,7 +55,8 @@ Kod `/* ---------- bölüm ---------- */` başlıklarıyla ayrılmış. Bu başl
 | `settings` | Hedef türü (adım/km/dakika), yazı boyutu, renk paleti, dışa aktarma. |
 | `add activity by hand` | GPS'siz aktiviteyi elle ekleme. |
 | `places` | Kayıtlı yerler ve ziyaretler; Java'daki `Places` ile konuşur. |
-| `self-update from GitHub releases` | GitHub'da yeni APK var mı bakar, varsa indirip kurar. |
+| `self-update from GitHub releases` | GitHub'da yeni APK var mı bakar (app her açıldığında, en sık 10 dakikada bir; Ayarlar'daki düğmeyle de), varsa indirip kurar. |
+| `battery & version (settings)` | Ayarlar'da sürüm numarası ve "Güncellemeyi kontrol et" düğmesi. Pil kısıtlaması açıksa uyarır ve kaldırmayı ister; açık kalırsa Android app'i arka planda duraklatabilir. İlk açılışta bir kere sorar. |
 | `events`, `tick`, `init` | Tıklamalar, saniyelik güncelleme ve açılış. |
 
 ## Veri nerede duruyor
@@ -72,7 +73,7 @@ Telefonun depolaması dolarsa kayıt başarısız olur ve ekranda uyarı çıkar
 
 | Dosya | Ne iş yapar |
 |---|---|
-| `StepsPlugin.java` | JS ile Java arasındaki köprü. Metotlar: `start`, `read`, `getState`, `setAuto`, `stopAuto`, `setManual`, `takeAutoWalks`, `setPlaces`, `getPlaceCandidate`, `dismissCandidate`, `takeStays`, `installUpdate`, `metronome`, `getMetronome`, `keepAlive`. Her adım olayında adımın gerçek zamanını (`t`) da gönderir; ritim hesabı buna dayanır. |
+| `StepsPlugin.java` | JS ile Java arasındaki köprü. Metotlar: `start`, `read`, `getState`, `setAuto`, `stopAuto`, `setManual`, `takeAutoWalks`, `setPlaces`, `getPlaceCandidate`, `dismissCandidate`, `takeStays`, `installUpdate`, `metronome`, `getMetronome`, `keepAlive`, `batteryStatus`, `requestBattery`. Her adım olayında adımın gerçek zamanını (`t`) da gönderir; ritim hesabı buna dayanır. |
 | `StepStore.java` | Telefonun adım sayacı açılıştan beri toplam sayıyı verir. Bu dosya son okumayı hatırlayıp farkı o güne ekler. |
 | `StepWorker.java` | Uygulama kapalıyken de yaklaşık 15 dakikada bir uyanıp adımları kaydeder (WorkManager). |
 | `AutoWalk.java` | Otomatik kayıt ayarları; Google Play services'ten "yürümeye/sürmeye başladı" haberlerini ister. |

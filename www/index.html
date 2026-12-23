@@ -318,6 +318,14 @@ dialog .btnrow button{flex:1 1 9rem}
   <p class="note webonly" style="margin-top:-.6rem">TalkBack kullanıyorsan bunu kapat, yoksa iki ses üst üste konuşur.</p>
   <label class="f">Yazı boyutu<select id="setFs"><option value="16">Normal</option><option value="19">Büyük</option><option value="22">Çok büyük</option></select></label>
   <div class="btnrow webonly"><button id="bTestVoice" type="button">Sesi dene</button></div>
+  <div class="nativeonly">
+  <h3>Arka planda çalışma</h3>
+  <p class="note" id="battNote">Kontrol ediliyor…</p>
+  <div class="btnrow" id="battRow" hidden><button id="bBatt" class="pri" type="button">Pil kısıtlamasını kaldır</button></div>
+  <h3>Sürüm</h3>
+  <p class="note" id="verNote"></p>
+  <div class="btnrow"><button id="bCheckUpd" type="button">Güncellemeyi kontrol et</button></div>
+  </div>
   <h3>Yedek</h3>
   <p class="note">Veriler sadece bu telefonda saklanır. Telefon değiştirmeden önce yedek al.</p>
   <div class="btnrow">
@@ -700,7 +708,7 @@ function applyPal(){const k=PALS[S().pal]?S().pal:'mor',p=PALS[k],dark=k==='gece
   if(layers.track)layers.track.setStyle({color:LINE});if(layers.hist)layers.hist.setStyle({color:LINE});if(layers.me)layers.me.setStyle({fillColor:LINE});if(layers.acc)layers.acc.setStyle({color:LINE});
   $$('.sw').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.pal===k)))}
 darkMQ.addEventListener?.('change',applyPal);
-function fillSettings(){const s=S();$('#setGoalType').value=s.goalType;$('#setGoal').value=s.goal;$('#setGoal').step=s.goalType==='km'?'0.5':'1';$('#setStride').value=s.stride;$('#setVoice').value=String(s.voice);$('#setAutoRead').checked=!!s.autoRead;$('#setAuto').checked=s.autoWalk!==false;$('#setPlaces').checked=s.places!==false;$('#setPlaceMin').value=String(s.placeMin||15);$('#setFs').value=String(s.fs)}
+function fillSettings(){battUI();verUI();const s=S();$('#setGoalType').value=s.goalType;$('#setGoal').value=s.goal;$('#setGoal').step=s.goalType==='km'?'0.5':'1';$('#setStride').value=s.stride;$('#setVoice').value=String(s.voice);$('#setAutoRead').checked=!!s.autoRead;$('#setAuto').checked=s.autoWalk!==false;$('#setPlaces').checked=s.places!==false;$('#setPlaceMin').value=String(s.placeMin||15);$('#setFs').value=String(s.fs)}
 $('#setGoalType').addEventListener('change',e=>{S().goalType=e.target.value;S().goal=GOALDEF[e.target.value];save();fillSettings();toast(`Hedef: günde ${sayGoal(S().goal)}`)});
 $('#setGoal').addEventListener('change',e=>{const v=+e.target.value;if(v>0){S().goal=v;save();toast(`Hedef: günde ${sayGoal(v)}`)}else fillSettings()});
 $('#setStride').addEventListener('change',e=>{const v=+e.target.value;if(v>=30&&v<=130){S().stride=v;save()}else fillSettings()});
@@ -790,13 +798,24 @@ $('#bPlaceHere').addEventListener('click',async()=>{let pt;try{pt=await getPos()
 
 /* ---------- self-update from GitHub releases ---------- */
 const REL='https://api.github.com/repos/cherryyux/yuruyus/releases/latest';let upd=null;
-async function checkUpdate(force){if(!NATIVE)return;try{if(!force&&Date.now()-(+db.updChecked||0)<3*3600e3&&!db.updInfo)return;
+async function checkUpdate(force){if(!NATIVE)return null;try{if(!force&&Date.now()-(+db.updChecked||0)<10*60e3&&!db.updInfo)return null;
   const info=await APP.getInfo(),mine=+info.build||0;const r=await fetch(REL,{headers:{Accept:'application/vnd.github+json'}});if(!r.ok)return;const j=await r.json();
   const n=+String(j.tag_name||'').split('.').pop(),a=(j.assets||[]).find(x=>/\.apk$/.test(x.name));db.updChecked=Date.now();
-  upd=n>mine&&a?{n,url:a.browser_download_url}:null;db.updInfo=upd;save();$('#updBar').hidden=!upd;if(upd)$('#updTxt').textContent=`Yeni sürüm var (1.${n})`}catch(e){}}
+  upd=n>mine&&a?{n,url:a.browser_download_url}:null;db.updInfo=upd;save();$('#updBar').hidden=!upd;if(upd)$('#updTxt').textContent=`Yeni sürüm var (1.${n})`;return{mine,latest:n}}catch(e){return null}}
 $('#bUpdate').addEventListener('click',async()=>{const u=upd||db.updInfo;if(!u)return;$('#bUpdate').disabled=true;$('#updTxt').textContent='İndiriliyor…';
   try{const r=await STEPS.installUpdate({url:u.url});if(r&&r.needPermission){$('#updTxt').textContent='Önce izin ver, sonra tekrar bas';toast("Açılan ekranda \"Bu kaynaktan izin ver\"i aç, geri dön ve tekrar Güncelle'ye bas.")}else $('#updTxt').textContent="Kurulum ekranında Güncelle'ye bas"}
   catch(e){$('#updTxt').textContent='İndirilemedi, tekrar dene'}$('#bUpdate').disabled=false});
+
+/* ---------- battery & version (settings) ---------- */
+// Pil kısıtlaması açıksa Android app'i arka planda duraklatabilir; kaldırınca adım, otomatik kayıt ve metronom kesilmez
+async function battUI(){if(!NATIVE)return null;try{const r=await STEPS.batteryStatus();$('#battRow').hidden=!!r.ignoring;
+  $('#battNote').textContent=r.ignoring?'Tamam: pil kısıtlaması kapalı, app arka planda kesintisiz çalışıyor.':'Pil kısıtlaması açık. Android app\'i arka planda zaman zaman duraklatabilir; adım sayımı, otomatik kayıt ve metronom kesilebilir.';return r}catch(e){return null}}
+async function askBattery(){const r=await battUI();if(!r||r.ignoring||db.battAsked)return;db.battAsked=1;save();
+  if(await ask('Arka planda kesintisiz çalışsın mı?','Metronom, adım sayımı ve otomatik kayıt arka planda durmasın diye açılan ekranda "İzin ver"e bas.','Devam'))STEPS.requestBattery().catch(()=>{})}
+$('#bBatt').addEventListener('click',()=>{STEPS.requestBattery().catch(()=>{})});
+async function verUI(){if(!NATIVE)return;try{const i=await APP.getInfo();$('#verNote').textContent=`Bu telefondaki sürüm: ${i.version}`}catch(e){}}
+$('#bCheckUpd').addEventListener('click',async()=>{$('#bCheckUpd').disabled=true;const r=await checkUpdate(true);$('#bCheckUpd').disabled=false;
+  toast(!r?'Kontrol edilemedi, internete bak.':r.latest>r.mine?`Yeni sürüm var (1.${r.latest}). Üstteki Güncelle'ye bas.`:'En son sürümü kullanıyorsun.')});
 
 /* ---------- events ---------- */
 $('#bStart').addEventListener('click',startWalk);
@@ -865,10 +884,10 @@ async function nativeInit(){
   }catch(e){NS.ok=false}
   try{if(S().autoWalk!==false)await enableAuto(false);else autoNote(await STEPS.setAuto({enabled:false}))}catch(e){}
   if(T.state==='idle')ensureWatch(false,false);
-  syncPlaces();renderView(cur);importAuto();pollAuto();importStays();checkCandidate();checkUpdate(false);
+  syncPlaces();renderView(cur);importAuto();pollAuto();importStays();checkCandidate();checkUpdate(false);setTimeout(askBattery,1500);
   setInterval(()=>{if(document.visibilityState==='visible'){checkCandidate();importStays()}},60000);
   setInterval(()=>{if(document.visibilityState==='visible')pollAuto()},5000);
-  APP.addListener('resume',async()=>{try{const st=await STEPS.getState();NS.days=st.days||{};if(!NS.ok&&st.available&&st.granted){const s2=await STEPS.start();NS.ok=true;NS.raw=s2.raw>=0?s2.raw:null}}catch(e){}if(T.state==='idle')ensureWatch(false,false);renderView(cur);importAuto();pollAuto();metSync();importStays();checkCandidate();checkUpdate(false);try{autoNote(await STEPS.getAuto())}catch(e){}});
+  APP.addListener('resume',async()=>{try{const st=await STEPS.getState();NS.days=st.days||{};if(!NS.ok&&st.available&&st.granted){const s2=await STEPS.start();NS.ok=true;NS.raw=s2.raw>=0?s2.raw:null}}catch(e){}if(T.state==='idle')ensureWatch(false,false);renderView(cur);importAuto();pollAuto();metSync();importStays();checkCandidate();checkUpdate(false);if(cur==='set')battUI();try{autoNote(await STEPS.getAuto())}catch(e){}});
   APP.addListener('pause',()=>{persistActive();if(T.state==='idle')stopWatch()});
   APP.addListener('backButton',()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return}if(pocketOn){pocket(false);return}if(cur!=='walk'){show('walk');return}APP.minimizeApp()});
 }
