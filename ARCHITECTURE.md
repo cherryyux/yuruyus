@@ -1,6 +1,6 @@
 # Yürüyüş — kod haritası
 
-Android için aktivite uygulaması: gün boyu adım sayar, yürüyüş, koşu ve bisiklet sürüşünü GPS'le kaydeder, yoga ve spor gibi GPS'siz aktiviteleri elle eklemeye izin verir, günlük hedef ve seri tutar, yakındaki rotaları ve parkları bulur, sık gittiğin yerleri hatırlar.
+Android için aktivite uygulaması: gün boyu adım sayar, yürüyüş, koşu ve bisiklet sürüşünü GPS'le kaydeder, yürürken ritmi (dakikadaki adım) ve kardiyo dakikalarını gösterir, metronom çalar, yoga ve spor gibi GPS'siz aktiviteleri elle eklemeye izin verir, günlük hedef ve seri tutar, yakındaki rotaları ve parkları bulur, sık gittiğin yerleri hatırlar.
 
 Arayüz tek bir HTML dosyası (`www/index.html`). Capacitor bu dosyayı Android uygulamasının içine koyuyor. Telefon sensörleri ve arka planda çalışan işler için Java kodu var.
 
@@ -9,8 +9,9 @@ Arayüz tek bir HTML dosyası (`www/index.html`). Capacitor bu dosyayı Android 
 ```
 www/index.html  (arayüz + mantık, veriler localStorage'da)
    │
-   ├─ StepsPlugin.java ── adım sensörü, otomatik kayıt, yerler, güncelleme
+   ├─ StepsPlugin.java ── adım sensörü, otomatik kayıt, yerler, güncelleme, metronom
    │     ├─ StepStore / StepWorker ── adımları gün gün saklar, 15 dakikada bir arka planda kaydeder
+   │     ├─ Metronome ── ekran kapalıyken de tık sesi çalar
    │     ├─ AutoWalk / AutoWalkService / TransitionReceiver ── yürümeye başladığını fark edip GPS kaydı başlatır
    │     └─ Places ── bir yerde bir süre kaldığını fark eder, "burayı kaydedeyim mi?" diye sorar
    │
@@ -43,6 +44,8 @@ Kod `/* ---------- bölüm ---------- */` başlıklarıyla ayrılmış. Bu başl
 | `days & goals` | Günlük toplamlar (`buildIdx`), hedefe ne kadar kaldı (`goalVal`), seri (`streakInfo`). |
 | `maps` | Leaflet haritasını kurar. |
 | `weather` | Open-Meteo'dan hava durumu (anahtar gerekmez), 15 dakikada bir. |
+| `cadence (adım/dk)` | Ritim: son 30 saniyedeki adımlardan dakikadaki adım sayısını hesaplar (`cadNow`). Adımlar kaydın her dakikasına dağıtılır (`CAD.min`); 100 ve üstü adım atılan dakikalar kardiyo sayılır (`cardioMin`). Eşikler `CARDIO=100`, `BRISK=130` (tempolu). |
+| `metronome` | Metronom düğmesi ve tempo seçimi (−/+ 5, sayıya basınca elle yazılır, 60–200). Telefonda Java'daki `Metronome`'u çalıştırır, tarayıcıda Web Audio ile tık sesi üretir. Kayıt bitince kendiliğinden durur. |
 | `tracking` | Kayıt motoru: `startWalk`, `pauseWalk`, `resumeWalk`, `stopWalk`, `endWalk`. GPS noktaları `onPos`'a gelir. Adım kaynağı sırayla: telefonun adım sensörü, yoksa ivmeölçer, o da yoksa mesafeden tahmin. |
 | `pocket` | Cepteyken kullanılan büyük yazılı sade ekran. |
 | `follow` | Daha önceki bir rotayı haritada takip etme. |
@@ -59,8 +62,8 @@ Kod `/* ---------- bölüm ---------- */` başlıklarıyla ayrılmış. Bu başl
 
 Her şey telefonda. Hesap yok, sunucu yok.
 
-- **`localStorage` → `yuruyus.v1`:** `db` nesnesi: `walks` (aktiviteler, GPS izleriyle), `manual` (elle girilen adımlar), `settings`, `places` (kayıtlı yerler), `visits` (yer ziyaretleri), `pend` (henüz adı verilmemiş, kaydedilmeyi bekleyen yerlerdeki duraklar).
-- **`localStorage` → `yuruyus.active`:** Devam eden kayıt. Uygulama kapanıp açılırsa kayıt buradan geri yüklenir.
+- **`localStorage` → `yuruyus.v1`:** `db` nesnesi: `walks` (aktiviteler, GPS izleriyle; yürüyüş ve koşularda `cad` ortalama adım/dk, `cardio` kardiyo dakikası), `manual` (elle girilen adımlar), `settings` (`metroBpm`: metronom temposu dahil), `places` (kayıtlı yerler), `visits` (yer ziyaretleri), `pend` (henüz adı verilmemiş, kaydedilmeyi bekleyen yerlerdeki duraklar).
+- **`localStorage` → `yuruyus.active`:** Devam eden kayıt (kardiyo dakikaları `cadMin` dahil). Uygulama kapanıp açılırsa kayıt buradan geri yüklenir.
 - **Java tarafı (`SharedPreferences`):** Gün gün adım sayıları (`StepStore`), otomatik kaydedilip uygulamanın henüz almadığı aktiviteler (`AutoWalk`), yer adayları (`Places`). Uygulama açılınca `takeAutoWalks` ve `takeStays` ile bunları alıp `db`'ye ekler.
 
 Telefonun depolaması dolarsa kayıt başarısız olur ve ekranda uyarı çıkar.
@@ -69,12 +72,13 @@ Telefonun depolaması dolarsa kayıt başarısız olur ve ekranda uyarı çıkar
 
 | Dosya | Ne iş yapar |
 |---|---|
-| `StepsPlugin.java` | JS ile Java arasındaki köprü. Metotlar: `start`, `read`, `getState`, `setAuto`, `stopAuto`, `setManual`, `takeAutoWalks`, `setPlaces`, `getPlaceCandidate`, `dismissCandidate`, `takeStays`, `installUpdate`. |
+| `StepsPlugin.java` | JS ile Java arasındaki köprü. Metotlar: `start`, `read`, `getState`, `setAuto`, `stopAuto`, `setManual`, `takeAutoWalks`, `setPlaces`, `getPlaceCandidate`, `dismissCandidate`, `takeStays`, `installUpdate`, `metronome`. Her adım olayında adımın gerçek zamanını (`t`) da gönderir; ritim hesabı buna dayanır. |
 | `StepStore.java` | Telefonun adım sayacı açılıştan beri toplam sayıyı verir. Bu dosya son okumayı hatırlayıp farkı o güne ekler. |
 | `StepWorker.java` | Uygulama kapalıyken de yaklaşık 15 dakikada bir uyanıp adımları kaydeder (WorkManager). |
 | `AutoWalk.java` | Otomatik kayıt ayarları; Google Play services'ten "yürümeye/sürmeye başladı" haberlerini ister. |
 | `TransitionReceiver.java` | Bu haberleri alır; aktivite başlayınca kaydı başlatır. |
-| `AutoWalkService.java` | Uygulama kapalıyken GPS'le kaydeden arka plan servisi. Birkaç dakika hareket olmazsa kaydı bitirir; yürüyüşten bisiklete geçersen yeni aktivite başlatır. |
+| `AutoWalkService.java` | Uygulama kapalıyken GPS'le kaydeden arka plan servisi. Birkaç dakika hareket olmazsa kaydı bitirir; yürüyüşten bisiklete geçersen yeni aktivite başlatır. Adımları dakika dakika sayıp kardiyo dakikalarını (`cardio`) da kaydeder. |
+| `Metronome.java` | Seçilen tempoda kısa tık sesi çalar. Kendi iş parçacığında çalıştığı için ekran kapalıyken de devam eder; müziği durdurmaz, üstüne çalar. |
 | `Places.java` | Telefon durunca bir konum alır; orada yeterince kalırsan "durak" sayar, bilinmeyen bir yerse bildirimle kaydetmek isteyip istemediğini sorar. |
 | `BootReceiver.java` | Telefon yeniden başlayınca ya da uygulama güncellenince otomatik kayıt kurulumunu yeniler. |
 | `MainActivity.java` | Uygulamanın ana ekranı. |

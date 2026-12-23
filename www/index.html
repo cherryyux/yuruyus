@@ -72,6 +72,14 @@ button:active{transform:translateY(1px)}
 .k{font-size:.8rem;color:var(--mut);font-weight:600}
 .v{font:700 clamp(1.7rem,8vw,2.4rem)/1 'Barlow Condensed',Barlow,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .u{font-size:1rem;color:var(--mut);font-weight:600;margin-left:.25rem;font-family:Barlow,sans-serif}
+.cad{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:.8rem;transition:background .3s,color .3s}
+.cad .zone{font-weight:700;font-size:.9rem;padding:.25rem .75rem;border-radius:999px;background:var(--card);color:var(--mut);white-space:nowrap}
+.cad.on{background:var(--acc);color:var(--onacc)}.cad.on .k,.cad.on .u{color:var(--onacc);opacity:.85}.cad.on .zone{background:var(--onacc);color:var(--acc)}
+.metro{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.bpm{display:flex;align-items:center;gap:.35rem}
+.bpm>button{min-width:2.75rem;padding:0 .5rem;font-size:1.25rem}
+.bpm #bpmVal{font:700 1.5rem/1 'Barlow Condensed',Barlow,sans-serif;min-width:3.4rem;padding:0 .4rem;border-color:var(--line);font-variant-numeric:tabular-nums}
+#bMetro[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
 .stat.wide{grid-column:1/-1}.stat.wide .v{font-size:clamp(2.6rem,13vw,3.6rem)}
 .ctrl{padding:1rem;display:grid;gap:.7rem}
 .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.7rem;align-items:end}
@@ -163,12 +171,18 @@ dialog .btnrow button{flex:1 1 9rem}
   <div class="types" id="types" role="radiogroup" aria-label="Aktivite türü"></div>
   <div class="stats" role="group" aria-label="Aktivite bilgileri">
     <div class="stat wide"><div class="k">Süre</div><div class="v" id="sTime">0:00</div></div>
+    <div class="stat cad ss" id="cadBox"><div><div class="k">Ritim</div><div class="v"><span id="sCad">–</span><span class="u">adım/dk</span></div></div><span class="zone" id="cadZone">Başlayınca ölçülür</span></div>
     <div class="stat sg"><div class="k">Mesafe</div><div class="v"><span id="sDist">0,00</span><span class="u">km</span></div></div>
     <div class="stat sg"><div class="k" id="paceK">Tempo</div><div class="v"><span id="sPace">–</span><span class="u" id="paceU">dk/km</span></div></div>
     <div class="stat ss"><div class="k">Adım <span id="stepSrc"></span></div><div class="v" id="sSteps">0</div></div>
     <div class="stat"><div class="k">Bugün <span id="sTodayU"></span></div><div class="v" id="sToday">0</div></div>
   </div>
   <div class="ctrl">
+    <div class="metro ss" role="group" aria-label="Metronom">
+      <button id="bMetro" type="button" aria-pressed="false">Metronom</button>
+      <div class="bpm"><button id="bpmDown" type="button" aria-label="Metronomu yavaşlat">−</button><button id="bpmVal" type="button" aria-label="Metronom temposunu yaz">110</button><span class="u">adım/dk</span><button id="bpmUp" type="button" aria-label="Metronomu hızlandır">+</button></div>
+    </div>
+    <p class="note ss" style="margin-top:-.3rem">Dakikada 100 adım ve üstü kardiyo sayılır, 130 civarı tempolu yürüyüştür.</p>
     <div class="row webonly" id="runBtns2" hidden>
       <button id="bSay" type="button">Durumu söyle</button>
       <button id="bPocket" type="button">Cep modu</button>
@@ -374,7 +388,8 @@ let LINE='#6d4fd8';const FOLLOW='#6b7280';
 const PALS={mor:['#6d4fd8','#a48cff','#f7f6fb','#121019','Mor'],pembe:['#d63384','#ff6fb5','#fbf6f9','#170f14','Pembe'],fusya:['#c026d3','#e879f9','#fcf5fd','#160c18','Fuşya'],kirmizi:['#c8201a','#ff5a4f','#fbf7f6','#160f0e','Kırmızı'],yesil:['#2e7d4f','#5cc98a','#f5f7f3','#0f1512','Yeşil'],mavi:['#1d5fd1','#5b9bff','#f6f8fb','#0d131c','Mavi'],gece:['#c6f432','#c6f432','#101114','#101114','Gece'],sade:['#111111','#f2f2f2','#ffffff','#0f0f0f','Siyah beyaz']};
 const darkMQ=matchMedia('(prefers-color-scheme: dark)');
 const MONTHS=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
-const DEF={goalType:'steps',goal:8000,stride:70,voice:0,autoRead:false,fs:16,autoWalk:true,pal:'mor',lastType:'walk',places:true,placeMin:15};
+const DEF={goalType:'steps',goal:8000,stride:70,voice:0,autoRead:false,fs:16,autoWalk:true,pal:'mor',lastType:'walk',places:true,placeMin:15,metroBpm:110};
+const CARDIO=100,BRISK=130; // adım/dk: kardiyo (orta yoğunluk) ve tempolu yürüyüş eşikleri
 const TYPES={walk:{n:'Yürüyüş',st:'Yürüyüşü',suf:'yürüyüşü',gps:1,steps:1,max:4.5},run:{n:'Koşu',st:'Koşuyu',suf:'koşusu',gps:1,steps:1,max:7},bike:{n:'Bisiklet',st:'Sürüşü',suf:'bisiklet sürüşü',gps:1,steps:0,max:20},
   yoga:{n:'Yoga',st:'Yogayı',suf:'yogası',gps:0,steps:0},gym:{n:'Spor',st:'Sporu',suf:'sporu',gps:0,steps:0},dance:{n:'Dans',st:'Dansı',suf:'dansı',gps:0,steps:0},other:{n:'Diğer',st:'Aktiviteyi',suf:'aktivitesi',gps:0,steps:0}};
 const tp=w=>TYPES[w&&w.type]||TYPES.walk;
@@ -422,11 +437,11 @@ const speakIf=(t,cut)=>{if(S().autoRead)speak(t,cut)};
 let tt;function toast(t,quiet){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),4000);if(!quiet)speakIf(t)}
 
 /* ---------- days & goals ---------- */
-const rec=(idx,k)=>idx[k]||(idx[k]={steps:0,m:0,bike:0,sec:0,walks:0,man:0});
-function buildIdx(){const idx={},sensor=NATIVE&&NS.ok;for(const w of db.walks){const r=rec(idx,dk(w.start));if(!sensor)r.steps+=w.steps||0;if(FOOT(w))r.m+=w.dist;else if(w.type==='bike')r.bike+=w.dist;r.sec+=w.sec;r.walks++}
+const rec=(idx,k)=>idx[k]||(idx[k]={steps:0,m:0,bike:0,sec:0,walks:0,man:0,cardio:0});
+function buildIdx(){const idx={},sensor=NATIVE&&NS.ok;for(const w of db.walks){const r=rec(idx,dk(w.start));if(!sensor)r.steps+=w.steps||0;if(FOOT(w))r.m+=w.dist;else if(w.type==='bike')r.bike+=w.dist;r.sec+=w.sec;r.cardio+=w.cardio||0;r.walks++}
   if(sensor)for(const k in NS.days)rec(idx,k).steps+=+NS.days[k]||0;
   for(const k in db.manual){const r=rec(idx,k),n=+db.manual[k]||0;r.steps+=n;r.man+=n}
-  if(T.state!=='idle'){const r=rec(idx,dk(T.start));if(!sensor)r.steps+=stepsNow();if(FOOT(T))r.m+=T.dist;else if(T.type==='bike')r.bike+=T.dist;r.sec+=elapsed();r.walks++}
+  if(T.state!=='idle'){const r=rec(idx,dk(T.start));if(!sensor)r.steps+=stepsNow();if(FOOT(T))r.m+=T.dist;else if(T.type==='bike')r.bike+=T.dist;r.sec+=elapsed();r.cardio+=cardioMin();r.walks++}
   return idx}
 function goalVal(d){if(!d)return 0;const t=S().goalType;if(t==='km')return(d.m+d.man*S().stride/100)/1000;if(t==='min')return d.sec/60;return d.steps}
 function todayVal(){return goalVal(buildIdx()[dk(Date.now())])}
@@ -462,12 +477,12 @@ const estSteps=m=>Math.round(m/(S().stride/100));
 function stepSource(){if(NATIVE&&NS.ok)return'sensor';if(!T.useMotion)return'est';if(T.dist>300&&T.motionSteps<estSteps(T.dist)*.35)return'est';return'sensor'}
 function nativeWalkSteps(){let s=T.nSteps||0;if(T.state==='run'&&T.segRaw!=null&&NS.raw!=null)s+=Math.max(0,NS.raw-T.segRaw);return Math.round(s)}
 function stepsNow(){if(T.state!=='idle'&&!tp(T).steps)return 0;if(NATIVE&&NS.ok)return nativeWalkSteps();return stepSource()==='sensor'?T.motionSteps:estSteps(T.dist)}
-function onSteps(d){if(d.raw==null)return;if(T.segRaw!=null&&d.raw<T.segRaw)T.segRaw=d.raw;NS.raw=d.raw;if(d.day)NS.days[d.day]=d.today;if(T.state==='run'&&T.segRaw==null)T.segRaw=d.raw;NS.dirty=true}
+function onSteps(d){if(d.raw==null)return;if(T.state==='run'&&tp(T).steps)cadPush(d.t||Date.now(),d.raw);if(T.segRaw!=null&&d.raw<T.segRaw)T.segRaw=d.raw;NS.raw=d.raw;if(d.day)NS.days[d.day]=d.today;if(T.state==='run'&&T.segRaw==null)T.segRaw=d.raw;NS.dirty=true}
 async function readRaw(){if(!(NATIVE&&NS.ok))return null;try{const r=await STEPS.read();if(r.raw>=0){NS.raw=r.raw;if(r.days)NS.days=r.days}}catch(e){}return NS.raw}
 
 function onMotion(e){const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;M.events++;if(T.state!=='run')return;
   const mag=Math.hypot(a.x,a.y,a.z);M.g=M.g*.95+mag*.05;M.f=M.f*.6+(mag-M.g)*.4;const now=e.timeStamp||performance.now();
-  if(M.armed&&M.f>1.2){M.armed=false;const dt=now-M.lastStep;if(dt>=280){M.pending=dt>2000?1:M.pending+1;M.lastStep=now;if(M.pending===4)T.motionSteps+=4;else if(M.pending>4)T.motionSteps++}}
+  if(M.armed&&M.f>1.2){M.armed=false;const dt=now-M.lastStep;if(dt>=280){M.pending=dt>2000?1:M.pending+1;M.lastStep=now;if(M.pending===4)T.motionSteps+=4;else if(M.pending>4)T.motionSteps++;if(M.pending>=4&&!(NATIVE&&NS.ok)&&tp(T).steps)cadPush(Date.now(),T.motionSteps)}}
   else if(!M.armed&&M.f<.2)M.armed=true}
 window.addEventListener('devicemotion',onMotion);
 
@@ -510,26 +525,63 @@ async function startWalk(){
   const type=TYPES[S().lastType]?S().lastType:'walk',gps=!!TYPES[type].gps;
   if(gps&&!('geolocation' in navigator)){toast('Bu cihazda konum özelliği yok.');return}
   if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){try{await DeviceMotionEvent.requestPermission()}catch(e){}}
-  Object.assign(T,{type,state:'run',segs:[[]],dist:0,motionSteps:0,useMotion:false,start:Date.now(),elapsedBefore:0,runStart:Date.now(),last:null,annIdx:0,nSteps:0,segRaw:null});
+  CAD.s=[];CAD.min={};Object.assign(T,{type,state:'run',segs:[[]],dist:0,motionSteps:0,useMotion:false,start:Date.now(),elapsedBefore:0,runStart:Date.now(),last:null,annIdx:0,nSteps:0,segRaw:null});
   T.goalBefore=todayVal();Object.assign(M,{events:0,pending:0,lastStep:-1e9,armed:true,f:0});
   if(NATIVE){STEPS.setManual({active:true}).catch(()=>{});$('#autoBar').hidden=true;if(gps){bgMode=null;ensureWatch(true,true)}readRaw().then(raw=>{if(T.state==='run'&&T.segRaw==null)T.segRaw=raw})}
   else{setTimeout(()=>{if(T.state!=='idle'){T.useMotion=M.events>10;renderWalk()}},3000);if(gps)ensureWatch()}
   autoPan=true;$('#bCenter').hidden=true;lockOn();uiRun();renderWalk();persistActive();
   typeUI();speak(TYPES[type].n+' başladı.',true)}
+/* ---------- cadence (adım/dk) ---------- */
+// CAD.s: son 90 saniyenin [zaman, toplam adım] örnekleri; CAD.min: kaydın her dakikasında atılan adım
+const CAD={s:[],min:{}};
+function cadPush(t,raw){const s=CAD.s,last=s[s.length-1];
+  if(last&&raw<last[1]){CAD.s=[[t,raw]];return}
+  if(last){const d=raw-last[1],span=t-last[0];if(d>0&&span>=0){const k0=Math.floor((last[0]-T.start)/60000),k1=Math.floor((t-T.start)/60000);
+    if(k0===k1||span===0)CAD.min[k1]=(CAD.min[k1]||0)+d;
+    else for(let k=k0;k<=k1;k++){const a=Math.max(last[0],T.start+k*60000),b=Math.min(t,T.start+(k+1)*60000);if(b>a)CAD.min[k]=(CAD.min[k]||0)+d*(b-a)/span}}}
+  s.push([t,raw]);while(s.length>2&&s[1][0]<t-90000)s.shift()}
+function cadNow(){const s=CAD.s;if(T.state!=='run'||s.length<2)return null;const now=Date.now(),last=s[s.length-1];
+  let base=s[0];for(const x of s){if(x[0]<=now-30000)base=x;else break}
+  const span=now-base[0];if(span<8000)return null;if(now-last[0]>20000)return 0;return Math.max(0,Math.round((last[1]-base[1])/span*60000))}
+const cardioMin=()=>Object.values(CAD.min).filter(v=>v>=CARDIO).length;
+const avgCad=w=>w.cad||(tp(w).steps&&w.steps&&w.sec>=60?Math.round(w.steps/(w.sec/60)):null);
+
+/* ---------- metronome ---------- */
+// Telefonda Java'daki Metronome çalar (ekran kapalıyken de); tarayıcıda Web Audio
+const MET={on:false,ctx:null,timer:null,next:0};
+const metBpm=()=>Math.max(60,Math.min(200,Math.round(+S().metroBpm||110)));
+function metUI(){const b=$('#bMetro');b.setAttribute('aria-pressed',String(MET.on));b.textContent=MET.on?'Metronom açık':'Metronom';$('#bpmVal').textContent=metBpm()}
+async function metSet(on){MET.on=on;metUI();
+  if(NATIVE){try{await STEPS.metronome({on,bpm:metBpm()})}catch(e){}return}
+  clearInterval(MET.timer);MET.timer=null;if(!on)return;
+  try{MET.ctx=MET.ctx||new(window.AudioContext||window.webkitAudioContext)();await MET.ctx.resume()}catch(e){MET.on=false;metUI();toast('Bu cihazda ses çalınamıyor.');return}
+  MET.next=MET.ctx.currentTime+.05;
+  MET.timer=setInterval(()=>{const c=MET.ctx;while(MET.next<c.currentTime+.15){const o=c.createOscillator(),g=c.createGain();o.frequency.value=1600;
+    g.gain.setValueAtTime(.5,MET.next);g.gain.exponentialRampToValueAtTime(.001,MET.next+.03);o.connect(g).connect(c.destination);o.start(MET.next);o.stop(MET.next+.04);MET.next+=60/metBpm()}},25)}
+function metTo(v){S().metroBpm=Math.max(60,Math.min(200,Math.round(v)));save();metUI();if(MET.on)metSet(true)}
+$('#bMetro').addEventListener('click',()=>metSet(!MET.on));
+$('#bpmDown').addEventListener('click',()=>metTo(metBpm()-5));
+$('#bpmUp').addEventListener('click',()=>metTo(metBpm()+5));
+$('#bpmVal').addEventListener('click',async()=>{const v=await ask('Metronom temposu','Dakikada kaç vuruş olsun? 60 ile 200 arası bir sayı yaz.','Tamam',String(metBpm()));if(v&&+v>0)metTo(+v)});
+
 function closeSeg(){if(T.segRaw!=null&&NS.raw!=null)T.nSteps=(T.nSteps||0)+Math.max(0,NS.raw-T.segRaw);T.segRaw=null}
-function pauseWalk(){if(T.state!=='run')return;T.elapsedBefore=elapsed();closeSeg();T.state='pause';T.last=null;uiRun();persistActive();speak('Duraklatıldı.',true)}
-function resumeWalk(){if(T.state!=='pause')return;T.state='run';T.runStart=Date.now();T.segs.push([]);T.last=null;T.segRaw=NS.raw;if(tp(T).gps)ensureWatch(true,true);lockOn();uiRun();speak('Devam ediyoruz.',true)}
+function pauseWalk(){if(T.state!=='run')return;T.elapsedBefore=elapsed();closeSeg();CAD.s=[];T.state='pause';T.last=null;uiRun();persistActive();speak('Duraklatıldı.',true)}
+function resumeWalk(){if(T.state!=='pause')return;CAD.s=[];T.state='run';T.runStart=Date.now();T.segs.push([]);T.last=null;T.segRaw=NS.raw;if(tp(T).gps)ensureWatch(true,true);lockOn();uiRun();speak('Devam ediyoruz.',true)}
 async function stopWalk(){if(T.state==='run'){if(NATIVE)await readRaw();T.elapsedBefore=elapsed();closeSeg();T.state='pause';T.last=null}uiRun();persistActive();
-  const t=tp(T),sum=[t.gps?`${nf2.format(T.dist/1000)} km`:'',fmtTime(T.elapsedBefore),t.steps?`${nf0.format(stepsNow())} adım`:''].filter(Boolean).join(' · ');
+  const t=tp(T),st=stepsNow(),av=t.steps&&st&&T.elapsedBefore>=60?Math.round(st/(T.elapsedBefore/60)):0,cm=cardioMin();
+  const sum=[t.gps?`${nf2.format(T.dist/1000)} km`:'',fmtTime(T.elapsedBefore),t.steps?`${nf0.format(st)} adım`:'',av?`ort. ${av} adım/dk`:'',t.steps&&Object.keys(CAD.min).length?`${cm} dk kardiyo`:''].filter(Boolean).join(' · ');
   $('#svT').textContent=t.n+' bitti';$('#svSum').textContent=sum;$('#svName').value=defaultName(T.start,T.type);$('#dlgSave').showModal();
   speak(`Yürüyüş durdu. ${sayKm(T.dist)}, ${sayTime(T.elapsedBefore)}, ${nf0.format(stepsNow())} adım. Kaydet, devam et ya da sil.`,true)}
-function endWalk(){if(NATIVE)STEPS.setManual({active:false}).catch(()=>{});Object.assign(T,{state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,elapsedBefore:0,last:null,nSteps:0,segRaw:null});stopWatch();typeUI();lockOff();persistActive();drawTrack();pocket(false);uiRun();renderWalk();gpsUI(T.acc);if(T.watch==null){$('#gpsTxt').textContent='GPS kapalı';$('#gps').className='gps'}}
+function endWalk(){if(NATIVE)STEPS.setManual({active:false}).catch(()=>{});if(MET.on)metSet(false);CAD.s=[];CAD.min={};Object.assign(T,{state:'idle',segs:[],dist:0,motionSteps:0,useMotion:false,elapsedBefore:0,last:null,nSteps:0,segRaw:null});stopWatch();typeUI();lockOff();persistActive();drawTrack();pocket(false);uiRun();renderWalk();gpsUI(T.acc);if(T.watch==null){$('#gpsTxt').textContent='GPS kapalı';$('#gps').className='gps'}}
 function uiRun(){const idle=T.state==='idle';$('#types').hidden=!idle;$('#bStart').hidden=!idle;$('#runBtns').hidden=idle;$('#runBtns2').hidden=idle;$('#bPause').textContent=T.state==='pause'?'Devam et':'Duraklat';$('#gps').classList.toggle('rec',T.state==='run')}
-function persistActive(){try{if(T.state==='idle')localStorage.removeItem(AKEY);else localStorage.setItem(AKEY,JSON.stringify({type:T.type,segs:T.segs,dist:T.dist,motionSteps:T.motionSteps,useMotion:T.useMotion,start:T.start,elapsedBefore:elapsed(),annIdx:T.annIdx,nSteps:T.state==='run'?nativeWalkSteps():(T.nSteps||0)}))}catch(e){}}
-function restoreActive(){try{const a=JSON.parse(localStorage.getItem(AKEY)||'null');if(!a||!a.start)return;Object.assign(T,a,{state:'pause',last:null,segRaw:null});drawTrack();uiRun();renderWalk();if(tp(T).gps)ensureWatch(true,false);if(NATIVE)STEPS.setManual({active:true}).catch(()=>{});typeUI();toast('Yarım kalan aktivite geri geldi. Devam et ya da Bitir.',true)}catch(e){}}
+function persistActive(){try{if(T.state==='idle')localStorage.removeItem(AKEY);else localStorage.setItem(AKEY,JSON.stringify({type:T.type,segs:T.segs,dist:T.dist,motionSteps:T.motionSteps,useMotion:T.useMotion,start:T.start,elapsedBefore:elapsed(),annIdx:T.annIdx,nSteps:T.state==='run'?nativeWalkSteps():(T.nSteps||0),cadMin:CAD.min}))}catch(e){}}
+function restoreActive(){try{const a=JSON.parse(localStorage.getItem(AKEY)||'null');if(!a||!a.start)return;Object.assign(T,a,{state:'pause',last:null,segRaw:null});CAD.min=a.cadMin||{};CAD.s=[];drawTrack();uiRun();renderWalk();if(tp(T).gps)ensureWatch(true,false);if(NATIVE)STEPS.setManual({active:true}).catch(()=>{});typeUI();toast('Yarım kalan aktivite geri geldi. Devam et ya da Bitir.',true)}catch(e){}}
 
 function renderWalk(){const s=elapsed();$('#sTime').textContent=fmtTime(s);$('#sDist').textContent=nf2.format(T.dist/1000);$('#sPace').textContent=T.state!=='idle'&&T.type==='bike'?kmh(s,T.dist):fmtPace(s,T.dist);$('#sSteps').textContent=nf0.format(stepsNow());
-  $('#stepSrc').textContent=T.state==='idle'?'':stepSource()==='sensor'?'(sensör)':'(tahmini)';$('#sToday').textContent=fmtGoal(todayVal(),false);$('#sTodayU').textContent='· hedef '+fmtGoal(S().goal,true)}
+  $('#stepSrc').textContent=T.state==='idle'?'':stepSource()==='sensor'?'(sensör)':'(tahmini)';$('#sToday').textContent=fmtGoal(todayVal(),false);$('#sTodayU').textContent='· hedef '+fmtGoal(S().goal,true);
+  const c=cadNow(),cm=cardioMin();$('#sCad').textContent=c==null?'–':nf0.format(c);
+  $('#cadZone').textContent=(c==null?(T.state==='idle'?'Başlayınca ölçülür':T.state==='pause'?'Duraklatıldı':'Ölçülüyor…'):c>=BRISK?'Tempolu':c>=CARDIO?'Kardiyo':'Kardiyo altı')+(T.state!=='idle'&&cm?` · ${cm} dk`:'');
+  $('#cadBox').classList.toggle('on',c!=null&&c>=CARDIO)}
 
 function curType(){return T.state==='idle'?(TYPES[S().lastType]?S().lastType:'walk'):(T.type||'walk')}
 function typeUI(){const k=curType(),t=TYPES[k];
@@ -559,8 +611,8 @@ function renderGoal(){const idx=buildIdx(),g=S().goal,tk=dk(Date.now()),v=goalVa
   for(let i=0;i<35;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=dk(d),fut=d>today,val=goalVal(idx[k]),p=val/g;
     const lv=fut?'fut':val<=0?'l0':p<.5?'l1':p<1?'l2':'l3';const lab=`${d.getDate()} ${MONTHS[d.getMonth()]}: `+(fut?'henüz gelmedi':val>0?`${fmtGoal(val,true)}${p>=1?', hedef tamam':''}`:'aktivite yok');h+=`<div role="listitem" class="c ${lv}${k===tk?' today':''}" aria-label="${esc(lab)}"><span aria-hidden="true">${d.getDate()}</span></div>`}
   $('#cal').innerHTML=h;
-  const ws=new Date(today);ws.setDate(today.getDate()-wd);let wm=0,wb=0,wst=0,wse=0,wn=0;for(let i=0;i<=wd;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);const r=idx[dk(d)];if(r){wm+=r.m;wb+=r.bike;wst+=r.steps;wse+=r.sec;wn+=r.walks}}
-  $('#week').innerHTML=kpi('Yürüyüş, koşu',nf1.format(wm/1000),'km')+(wb>0?kpi('Bisiklet',nf1.format(wb/1000),'km'):'')+kpi('Adım',nf0.format(wst),'')+kpi('Aktif süre',esc(fmtDur(wse)),'')+kpi('Aktivite',wn,'');
+  const ws=new Date(today);ws.setDate(today.getDate()-wd);let wm=0,wb=0,wst=0,wse=0,wn=0,wc=0;for(let i=0;i<=wd;i++){const d=new Date(ws);d.setDate(ws.getDate()+i);const r=idx[dk(d)];if(r){wm+=r.m;wb+=r.bike;wst+=r.steps;wse+=r.sec;wn+=r.walks;wc+=r.cardio}}
+  $('#week').innerHTML=kpi('Yürüyüş, koşu',nf1.format(wm/1000),'km')+(wb>0?kpi('Bisiklet',nf1.format(wb/1000),'km'):'')+kpi('Adım',nf0.format(wst),'')+kpi('Kardiyo',wc,'dk')+kpi('Aktif süre',esc(fmtDur(wse)),'')+kpi('Aktivite',wn,'');
   return{v,g,st,wm,wst}}
 
 /* ---------- history ---------- */
@@ -568,7 +620,8 @@ let hSel=null;
 const sortedWalks=()=>[...db.walks].sort((a,b)=>b.start-a.start);
 const walkSpeech=w=>`${new Date(w.start).getDate()} ${MONTHS[new Date(w.start).getMonth()]}, ${w.name}: ${tp(w).gps?sayKm(w.dist)+', ':''}${sayTime(w.sec)}${tp(w).steps?', '+nf0.format(w.steps)+' adım':''}.`;
 function actMeta(w,full){const t=tp(w),a=[fmtDate(w.start)];if(t.gps&&w.dist>0)a.push(`${nf2.format(w.dist/1000)} km`);a.push(fmtTime(w.sec));
-  if(full&&FOOT(w)&&w.dist>0)a.push(`tempo ${fmtPace(w.sec,w.dist)} dk/km`);if(w.type==='bike'&&w.dist>0)a.push(`${kmh(w.sec,w.dist)} km/sa`);if(t.steps&&w.steps)a.push(`${nf0.format(w.steps)} adım${full&&w.src==='est'?' (tahmini)':''}`);if(full&&w.temp!=null)a.push(`${w.temp}°`);return a.join(' · ')}
+  if(full&&FOOT(w)&&w.dist>0)a.push(`tempo ${fmtPace(w.sec,w.dist)} dk/km`);if(w.type==='bike'&&w.dist>0)a.push(`${kmh(w.sec,w.dist)} km/sa`);if(t.steps&&w.steps)a.push(`${nf0.format(w.steps)} adım${full&&w.src==='est'?' (tahmini)':''}`);
+  if(full&&avgCad(w))a.push(`ort. ${avgCad(w)} adım/dk`);if(w.cardio)a.push(`${w.cardio} dk kardiyo`);if(full&&w.temp!=null)a.push(`${w.temp}°`);return a.join(' · ')}
 function renderHist(){const ws=sortedWalks(),tm=ws.reduce((a,w)=>a+(w.dist||0),0),tsec=ws.reduce((a,w)=>a+(w.sec||0),0);
   $('#hTot').innerHTML=kpi('Mesafe',nf1.format(tm/1000),'km')+kpi('Süre',esc(fmtDur(tsec)),'')+kpi('Aktivite',ws.length,'');
   $('#hList').innerHTML=ws.length?ws.map(w=>`<button type="button" class="item" data-id="${esc(w.id)}"><span class="t">${w.type&&w.type!=='walk'?`<span class="tag">${esc(tp(w).n)}</span>`:''}${w.fav?'<span class="tag">Rota</span>':''}${w.auto?'<span class="tag alt">Oto</span>':''}${esc(w.name)}</span><span class="m">${esc(actMeta(w))}</span></button>`).join(''):'<p class="sec note">Henüz aktivite yok. Aktivite bölümünden başlat ya da yukarıdan elle ekle.</p>'}
@@ -752,6 +805,7 @@ $('#bFollowClear').addEventListener('click',()=>{db.follow=null;save();drawFollo
 $('#svSave').addEventListener('click',()=>{const name=$('#svName').value.trim()||defaultName(T.start,T.type);
   const segs=T.segs.filter(s=>s.length>1).map(s=>s.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6),Math.max(0,Math.round((p[2]-T.start)/1000))]));
   const w={id:T.start.toString(36),type:T.type||'walk',start:T.start,end:Date.now(),name,dist:tp(T).gps?Math.round(T.dist):0,sec:Math.round(T.elapsedBefore),steps:stepsNow(),src:stepSource(),segs:tp(T).gps?segs:[],fav:false};const tc=wxTemp();if(tc!=null)w.temp=tc;
+  if(tp(T).steps&&Object.keys(CAD.min).length){w.cardio=cardioMin();const a=avgCad(w);if(a)w.cad=a}
   db.walks=db.walks.filter(x=>x.id!==w.id);db.walks.push(w);save();$('#dlgSave').close();endWalk();speak('Kaydedildi. '+walkSpeech(w),true);toast(tp(w).n+' kaydedildi.',true)});
 $('#svCont').addEventListener('click',()=>{$('#dlgSave').close();resumeWalk()});
 $('#svDel').addEventListener('click',async()=>{$('#dlgSave').close();if(await ask('Silinsin mi?','Bu aktivite kaydedilmeyecek.','Sil'))endWalk();else stopWalk()});
@@ -776,7 +830,7 @@ setInterval(()=>{if(NS.dirty){NS.dirty=false;if(cur==='walk'||cur==='goal')rende
     const tk=dk(Date.now()),g=S().goal;if(db.goalSaid!==tk&&T.goalBefore<g&&todayVal()>=g){db.goalSaid=tk;save();speak('Tebrikler! Günlük hedefine ulaştın.')}}},1000);
 
 /* ---------- init ---------- */
-applyFs();applyPal();typeUI();if(db.updInfo&&NATIVE){upd=db.updInfo}
+applyFs();applyPal();typeUI();metUI();if(db.updInfo&&NATIVE){upd=db.updInfo}
 maps.walk=mkMap('mapWalk');
 if(maps.walk){layers.track=L.polyline([],{color:LINE,weight:6}).addTo(maps.walk);maps.walk.on('dragstart',()=>{autoPan=false;$('#bCenter').hidden=false})}
 drawFollow(false);renderWalk();uiRun();restoreActive();
