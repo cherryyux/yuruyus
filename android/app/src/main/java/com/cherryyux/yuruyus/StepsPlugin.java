@@ -286,11 +286,27 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
         call.resolve(r);
     }
 
+    /* ---------- metronome ---------- */
+
+    /** {on: true, bpm: 110} starts or retunes the click; {on: false} stops it. */
+    @PluginMethod
+    public void metronome(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        Integer bpm = call.getInt("bpm", 110);
+        if (on) Metronome.start(bpm == null ? 110 : bpm); else Metronome.stop();
+        JSObject r = new JSObject();
+        r.put("on", Metronome.isRunning());
+        call.resolve(r);
+    }
+
     @Override
     public void onSensorChanged(SensorEvent event) {
         float raw = event.values[0];
         long today = StepStore.record(getContext(), raw);
         JSObject d = new JSObject();
+        // When the step really happened (events can arrive late in batches)
+        long when = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtimeNanos() - event.timestamp) / 1_000_000L;
+        d.put("t", when);
         d.put("raw", (double) raw);
         d.put("today", today);
         d.put("day", StepStore.dayKey(System.currentTimeMillis()));
@@ -302,6 +318,7 @@ public class StepsPlugin extends Plugin implements SensorEventListener {
 
     @Override
     protected void handleOnDestroy() {
+        Metronome.stop();
         if (listening && sensorManager != null) {
             sensorManager.unregisterListener(this);
             listening = false;

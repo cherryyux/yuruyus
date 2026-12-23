@@ -10,6 +10,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.SystemClock;
 import android.location.Location;
 import android.os.Build;
 import android.os.Handler;
@@ -32,6 +37,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -40,7 +46,7 @@ import java.util.Locale;
  * detects the activity, finished after a few minutes without it. Finished activities wait
  * in AutoWalk's pending list until the app imports them.
  */
-public class AutoWalkService extends Service {
+public class AutoWalkService extends Service implements SensorEventListener {
     static final String ACTION_ACTIVE = "com.cherryyux.yuruyus.AUTO_ACTIVE";
     static final String ACTION_IDLE = "com.cherryyux.yuruyus.AUTO_IDLE";
     static final String ACTION_STOP = "com.cherryyux.yuruyus.AUTO_STOP";
@@ -51,6 +57,7 @@ public class AutoWalkService extends Service {
     private static final long IDLE_MS = 3 * 60 * 1000L;     // activity stopped for 3 min -> finish
     private static final long NO_MOVE_MS = 4 * 60 * 1000L;  // no GPS movement for 4 min -> finish
     private static final long MIN_TIME_MS = 3 * 60 * 1000L;
+    static final int CARDIO_SPM = 100; // steps per minute counted as cardio (moderate intensity)
 
     static volatile boolean running = false;
     static volatile long sStart = 0;
@@ -68,6 +75,10 @@ public class AutoWalkService extends Service {
     private volatile float rawStart = -1f;
     private String type = "walk";
     private boolean finishing = false;
+    // Steps per minute of the activity, to count the minutes spent at cardio pace
+    private final HashMap<Long, Double> minuteSteps = new HashMap<>();
+    private float lastStepRaw = -1f;
+    private SensorManager sensors;
 
     private final Runnable check = new Runnable() {
         @Override
@@ -144,12 +155,46 @@ public class AutoWalkService extends Service {
         idleSince = 0;
         publish();
         startLocation();
+        startSteps();
         handler.removeCallbacks(check);
         handler.postDelayed(check, 30_000);
     }
 
+    private void startSteps() {
+        sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        Sensor s = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+        if (s != null) sensors.registerListener(this, s, SensorManager.SENSOR_DELAY_NORMAL);
+    }
+
+    private void stopSteps() {
+        if (sensors != null) sensors.unregisterListener(this);
+        sensors = null;
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent e) {
+        float raw = e.values[0];
+        long when = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - e.timestamp) / 1_000_000L;
+        if (lastStepRaw >= 0 && raw >= lastStepRaw && when >= start) {
+            long minute = (when - start) / 60000L;
+            Double prev = minuteSteps.get(minute);
+            minuteSteps.put(minute, (prev == null ? 0 : prev) + (raw - lastStepRaw));
+        }
+        lastStepRaw = raw;
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+    private int cardioMinutes() {
+        int n = 0;
+        for (Double v : minuteSteps.values()) if (v != null && v >= CARDIO_SPM) n++;
+        return n;
+    }
+
     private void resetFor(String t, long now) {
         type = t;
+        minuteSteps.clear();
         start = now;
         lastMove = now;
         dist = 0;
@@ -219,6 +264,7 @@ public class AutoWalkService extends Service {
         long start, end;
         double dist;
         float rawStart;
+        int cardio;
         List<double[]> pts;
     }
 
@@ -229,6 +275,7 @@ public class AutoWalkService extends Service {
         s.end = lastMove;
         s.dist = dist;
         s.rawStart = rawStart;
+        s.cardio = isBike(type) ? 0 : cardioMinutes();
         s.pts = new ArrayList<>(points);
         return s;
     }
@@ -264,6 +311,7 @@ public class AutoWalkService extends Service {
                 w.put("segs", segs);
                 w.put("fav", false);
                 w.put("auto", true);
+                if (!isBike(s.type)) w.put("cardio", s.cardio);
                 AutoWalk.addPending(ctx, w);
             }
         } catch (Exception e) {
@@ -291,6 +339,7 @@ public class AutoWalkService extends Service {
         finishing = true;
         handler.removeCallbacks(check);
         if (fused != null && callback != null) fused.removeLocationUpdates(callback);
+        stopSteps();
         final Context ctx = getApplicationContext();
         final Snap s = snapshot();
         new Thread(() -> {
@@ -397,6 +446,7 @@ public class AutoWalkService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(check);
+        stopSteps();
         if (fused != null && callback != null && !finishing) {
             fused.removeLocationUpdates(callback);
             persist();
